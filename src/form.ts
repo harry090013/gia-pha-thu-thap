@@ -91,14 +91,15 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   const map = input("ban_do_mo", "Link bản đồ mộ", p.ban_do_mo, "text", "https://…");
   map.inputMode = "url";
   map.maxLength = 500;
-  const home = input("que_quan", "Quê quán / nơi ở");
-  const job = input("chuc_tuoc", "Nghề nghiệp / chức tước");
+  const home = input("que_quan", "Quê quán");
+  const job = input("chuc_tuoc", "Chức tước");
   const tel = input("lien_he", "Số điện thoại", phone(p), "tel");
   const bio = document.createElement("textarea");
   bio.id = "tieu_su";
   bio.rows = 4;
+  bio.placeholder = "Nơi ở, nghề nghiệp, việc đã làm…";
   bio.value = p.tieu_su ?? "";
-  mark("tieu_su", "Tiểu sử ngắn").append(bio);
+  mark("tieu_su", "Tiểu sử ngắn (ghi cả nơi ở, nghề nghiệp)").append(bio);
 
   function images(key: "chan_dung" | "anh_mo", paths: string[], limit: number) {
     const wrap = mark(key, key === "chan_dung" ? "Ảnh chân dung (1 ảnh)" : "Ảnh mộ (tối đa 3 ảnh)");
