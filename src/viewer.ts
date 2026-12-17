@@ -31,12 +31,16 @@ export async function unlock(lock: Lock, password: string) {
   );
 }
 
-export async function presentation(block: ArrayBuffer, key: CryptoKey) {
-  const gzip = await crypto.subtle.decrypt(
+export function decrypt(block: ArrayBuffer, key: CryptoKey) {
+  return crypto.subtle.decrypt(
     { name: "AES-GCM", iv: new Uint8Array(block, 0, 12) },
     key,
     new Uint8Array(block, 12),
   );
+}
+
+export async function presentation(block: ArrayBuffer, key: CryptoKey) {
+  const gzip = await decrypt(block, key);
   const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Response(stream, { headers: { "Content-Type": "text/html;charset=utf-8" } }).blob();
 }

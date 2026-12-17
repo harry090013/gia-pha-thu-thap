@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
 import { showFamily, type Family, type ParentLink, type Marriage } from "./ui.ts";
 import { unlock, presentation, keyStore } from "./viewer.ts";
+import { openFiles, serve } from "./attachments.ts";
 import "./style.css";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -96,7 +97,10 @@ function start() {
   const supplement = document.querySelector<HTMLButtonElement>("#supplement")!;
   let blobUrl: string | undefined;
 
+  let disconnect: (() => void) | undefined;
   function clearView() {
+    disconnect?.();
+    disconnect = undefined;
     viewer.replaceChildren();
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = undefined;
@@ -146,7 +150,7 @@ function start() {
       }
       const version = await client
         .from("ban_pha")
-        .select("duong_dan,kich_thuoc")
+        .select("duong_dan,kich_thuoc,kem")
         .order("luc_tao", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -156,9 +160,18 @@ function start() {
         viewer.textContent = "Chưa có bản phả. Vui lòng quay lại sau.";
         return;
       }
-      const file = await client.storage.from("pha-ma-hoa").download(version.data.duong_dan);
-      if (user !== active) return;
-      if (file.error || file.data.size !== version.data.kich_thuoc) throw Error();
+      const edition = version.data;
+      const load = await openFiles(edition, async (path) => {
+        const {
+          data: { session },
+        } = await client.auth.getSession();
+        if (!session || session.user.id !== user || user !== active) throw Error();
+        return fetch(new URL("/storage/v1/object/authenticated/pha-ma-hoa/" + path, url), {
+          headers: { apikey: key, Authorization: "Bearer " + session.access_token },
+          redirect: "error",
+          cache: "no-store",
+        });
+      });
       const marker = lock.data.khoa_boc;
       const saved = password ? undefined : await keyStore(user).catch(() => undefined);
       if (user !== active) return;
@@ -169,7 +182,13 @@ function start() {
             ? saved?.key
             : undefined;
         if (!key) throw Error();
-        const html = await presentation(await file.data.arrayBuffer(), key);
+        const html = await load(
+          edition,
+          (b) => presentation(b, key),
+          (n) => {
+            if (user === active) viewer.textContent = "Đang tải gia phả… " + n + "%";
+          },
+        );
         if (user !== active) return;
         if (password) await keyStore(user, { marker, key }).catch(() => undefined);
         if (user !== active) return;
@@ -178,8 +197,14 @@ function start() {
         frame.setAttribute("sandbox", "allow-scripts");
         blobUrl = URL.createObjectURL(html);
         frame.src = blobUrl;
+        disconnect = serve(frame, edition.kem, key, load);
         viewer.replaceChildren(frame);
-      } catch {
+      } catch (error) {
+        if (
+          error instanceof TypeError ||
+          (error instanceof Error && error.message === "Không tải được tệp.")
+        )
+          throw error;
         if (user === active)
           viewer.textContent =
             "Không mở được bản phả. Vào Tôi, đăng xuất rồi đăng nhập lại bằng mật khẩu hiện tại.";
