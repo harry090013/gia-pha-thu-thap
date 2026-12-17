@@ -31,7 +31,7 @@ export function label(tag: string, text: string) {
   node.textContent = text;
   return node;
 }
-export function showFamily(app: HTMLElement, f: Family) {
+export function showFamily(app: HTMLElement, f: Family, person = "") {
   let all = false;
   let query = "";
   let scroll = 0;
@@ -61,8 +61,20 @@ export function showFamily(app: HTMLElement, f: Family) {
     const list = document.createElement("div");
     const people = [...f.people.values()].filter((p) => all || own(p)).sort(sort);
     root.append(nav, label("h1", all ? "Cả cây gia phả" : "Nhà " + name(f.home)), search);
+    if (!all && people.length) {
+      const values = people.map(progress);
+      const done = values.reduce((n, v) => n + v.done, 0),
+        total = values.reduce((n, v) => n + v.total, 0);
+      const pct = Math.round((done * 100) / total);
+      const ring = label("span", pct + "%");
+      ring.className = "ring";
+      ring.style.setProperty("--done", pct + "%");
+      const row = label("p", " mục đã đủ trong nhà");
+      row.prepend(ring, document.createTextNode(done + "/" + total));
+      root.append(row);
+    }
     if (notice) {
-      const message = label("p", notice);
+      const message = label("p", (notice.startsWith("Đã") ? "✓ " : "") + notice);
       message.setAttribute("role", "status");
       root.append(message);
     }
@@ -234,5 +246,7 @@ export function showFamily(app: HTMLElement, f: Family) {
       }
     };
   }
-  showList();
+  const target = person ? f.people.get(person) : undefined;
+  if (target) detail(target);
+  else showList(person ? "Chưa có người này trong phần Bổ sung." : "");
 }

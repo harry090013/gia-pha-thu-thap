@@ -1,3 +1,4 @@
+import { connect } from "./shell.ts";
 import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
 import { showFamily, type Family, type ParentLink, type Marriage } from "./ui.ts";
@@ -43,7 +44,7 @@ function start() {
       if (inserted.error) throw inserted.error;
     }
   }
-  async function openFamily(user: string, data: { nha_id: string }, app: HTMLElement) {
+  async function openFamily(user: string, data: { nha_id: string }, app: HTMLElement, person = "") {
     app.textContent = "Đang tải dữ liệu nhà…";
     try {
       const [people, parents, marriages, pending] = await Promise.all([
@@ -82,11 +83,11 @@ function start() {
           return data.signedUrl;
         },
       };
-      showFamily(app, family);
+      showFamily(app, family, person);
     } catch {
       if (active !== user) return;
       app.innerHTML = "<p>Không tải được gia phả. Kiểm tra kết nối.</p><button>Thử lại</button>";
-      app.querySelector("button")!.onclick = () => openFamily(user, data, app);
+      app.querySelector("button")!.onclick = () => openFamily(user, data, app, person);
     }
   }
 
@@ -95,12 +96,15 @@ function start() {
   const viewer = document.querySelector<HTMLElement>("#viewer")!;
   const profile = document.querySelector<HTMLElement>("#profile")!;
   const supplement = document.querySelector<HTMLButtonElement>("#supplement")!;
+  const back = document.querySelector<HTMLButtonElement>("#back")!;
+  back.onclick = () => select(viewer);
   let blobUrl: string | undefined;
 
   let disconnect: (() => void) | undefined;
   function clearView() {
     disconnect?.();
     disconnect = undefined;
+    viewer.classList.remove("connected");
     viewer.replaceChildren();
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     blobUrl = undefined;
@@ -108,6 +112,9 @@ function start() {
     profile.querySelector("p")!.textContent = "";
   }
   function select(panel: HTMLElement) {
+    const embedded = viewer.classList.contains("connected");
+    tabs.hidden = !active || embedded;
+    back.hidden = !embedded || panel !== app;
     for (const element of [viewer, app, profile]) element.hidden = element !== panel;
     for (const button of tabs.querySelectorAll("button"))
       button.setAttribute("aria-pressed", String(button.dataset.panel === panel.id));
@@ -125,7 +132,9 @@ function start() {
     tabs.querySelector<HTMLButtonElement>("[data-panel=viewer]")!.onclick = () => select(viewer);
     tabs.querySelector<HTMLButtonElement>("[data-panel=profile]")!.onclick = () => select(profile);
     select(viewer);
-    viewer.textContent = "Đang tải gia phả…";
+    viewer.innerHTML =
+      '<div class="loading" role="status"><p>Đang tải gia phả…</p><i></i><i></i><i></i></div>';
+    const progress = viewer.querySelector("p")!;
     try {
       const [home, lock] = await Promise.all([
         client.from("dai_dien").select("nha_id").eq("user_id", user).maybeSingle(),
@@ -186,18 +195,44 @@ function start() {
           edition,
           (b) => presentation(b, key),
           (n) => {
-            if (user === active) viewer.textContent = "Đang tải gia phả… " + n + "%";
+            if (user === active)
+              progress.textContent =
+                n === 100 ? "Đang mở gia phả…" : "Đang tải gia phả… " + n + "%";
           },
         );
         if (user !== active) return;
         if (password) await keyStore(user, { marker, key }).catch(() => undefined);
         if (user !== active) return;
         const frame = document.createElement("iframe");
+        frame.allow = "fullscreen";
+        frame.allowFullscreen = true;
         frame.title = "Gia phả";
         frame.setAttribute("sandbox", "allow-scripts");
         blobUrl = URL.createObjectURL(html);
         frame.src = blobUrl;
-        disconnect = serve(frame, edition.kem, key, load);
+        const stopFiles = serve(frame, edition.kem, key, load);
+        const stopUI = connect(
+          frame,
+          viewer,
+          user,
+          name,
+          data?.nha_id ?? "",
+          (id) => {
+            if (!data) return;
+            select(app);
+            if (id || !app.hasChildNodes()) void openFamily(user, data, app, id);
+          },
+          () => logout.click(),
+          () => {
+            viewer.classList.add("connected");
+            select(viewer);
+          },
+        );
+        disconnect = () => {
+          stopUI();
+          stopFiles();
+        };
+
         viewer.replaceChildren(frame);
       } catch (error) {
         if (
