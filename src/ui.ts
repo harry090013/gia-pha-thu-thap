@@ -1,9 +1,14 @@
 import { empty, progress, type Change, type Person } from "./model.ts";
 import { edit } from "./form.ts";
+import { canRemove, proposal, suggestName, type Proposal, type Sent } from "./events.ts";
 
 export type ParentLink = { parent_id: string; child_id: string; thu_tu: number; loai: string };
 export type Marriage = { a: string; b: string };
 export type Family = {
+  user: string;
+  events: () => Promise<Sent[]>;
+  propose: (row: Proposal) => Promise<void>;
+  withdraw: (id: string) => Promise<void>;
   people: Map<string, Person>;
   home: string;
   parents: ParentLink[];
@@ -52,6 +57,7 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     nav.append(
       button("Nhà mình", () => switchTab(false), all ? "" : "primary"),
       button("Cả cây", () => switchTab(true), all ? "primary" : ""),
+      button("Đề xuất sự kiện", () => showEvents(root, f, () => showList())),
     );
     const search = document.createElement("input");
     search.type = "search";
@@ -249,4 +255,146 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
   const target = person ? f.people.get(person) : undefined;
   if (target) detail(target);
   else showList(person ? "Chưa có người này trong phần Bổ sung." : "");
+}
+
+function showEvents(root: HTMLElement, f: Family, back: () => void) {
+  const form = document.createElement("form");
+  form.style.fontSize = "1.125rem";
+  form.innerHTML = `<fieldset>
+    <label>Loại<select name="loai"><option value="gio">Giỗ</option>
+    <option value="hop_ho">Họp họ</option><option value="le">Lễ</option>
+    <option value="khac">Khác</option></select></label>
+    <label>Liên quan đến ai<select name="nguoi_id"><option value="">Không chọn</option></select></label>
+    <label>Tên sự kiện<input name="ten" maxlength="160" required></label>
+    <label>Lịch<select name="he_lich"><option value="am">Âm lịch</option>
+    <option value="duong">Dương lịch</option></select></label>
+    <label><input type="checkbox" name="nhuan"> Tháng nhuận</label>
+    <label>Lặp lại<select name="lap_lai"><option value="hang_nam">Hằng năm</option>
+    <option value="mot_lan">Một lần</option></select></label>
+    <label>Ngày<input name="ngay" inputmode="numeric" maxlength="2" required></label>
+    <label>Tháng<input name="thang" inputmode="numeric" maxlength="2" required></label>
+    <label>Năm (cần cho sự kiện một lần)<input name="nam" inputmode="numeric" maxlength="4"></label>
+    <label>Địa điểm<input name="dia_diem" maxlength="250"></label>
+    <label>Giờ<input name="gio" maxlength="40" placeholder="Ví dụ 08:30"></label>
+    <label>Ghi chú<textarea name="ghi_chu" maxlength="2000"></textarea></label>
+    <button class="primary" type="submit">Gửi đề xuất</button></fieldset>`;
+  const field = (key: string) =>
+    form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
+  const person = field("nguoi_id") as HTMLSelectElement;
+  for (const p of [...f.people.values()]
+    .filter((p) => p.nha_id === f.home)
+    .sort((a, b) => a.ho_ten.localeCompare(b.ho_ten, "vi"))) {
+    person.add(new Option(p.ho_ten + " · Đời " + p.doi, p.id));
+  }
+  let previous = "";
+  function syncLeap() {
+    const leap = field("nhuan") as HTMLInputElement;
+    leap.disabled = field("he_lich").value !== "am";
+    if (leap.disabled) leap.checked = false;
+    leap.closest("label")!.hidden = leap.disabled;
+  }
+  field("he_lich").onchange = syncLeap;
+  person.onchange = field("loai").onchange = () => {
+    const kind = field("loai").value;
+    const title = field("ten");
+    const next = suggestName(title.value, previous, f.people.get(person.value)?.ho_ten ?? "", kind);
+    title.value = next.name;
+    previous = next.suggestion;
+    if (kind === "gio" && person.value) {
+      field("he_lich").value = "am";
+      field("lap_lai").value = "hang_nam";
+      syncLeap();
+    }
+  };
+  const status = label("p", "");
+  status.setAttribute("role", "status");
+  const list = document.createElement("div");
+  root.replaceChildren(
+    button("← Quay lại", back),
+    label("h1", "Đề xuất sự kiện"),
+    form,
+    status,
+    label("h2", "Đề xuất của nhà mình"),
+    list,
+  );
+  let version = 0;
+  async function refresh() {
+    const request = ++version;
+    list.textContent = "Đang tải…";
+    try {
+      const rows = await f.events();
+      if (request !== version) return;
+      list.textContent = rows.length ? "" : "Chưa có đề xuất.";
+      for (const row of rows.sort((a, b) => b.luc_tao.localeCompare(a.luc_tao))) {
+        const card = document.createElement("article");
+        const date = [row.ngay, row.thang, row.nam].filter(Boolean).join("/");
+        const calendar = row.he_lich === "am" ? "âm lịch" : "dương lịch";
+        card.append(
+          label("h3", row.ten),
+          label(
+            "p",
+            [
+              date,
+              calendar,
+              row.nhuan && "tháng nhuận",
+              row.lap_lai === "hang_nam" ? "Hằng năm" : "Một lần",
+              row.gio,
+              row.dia_diem,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+          label("strong", row.da_nhap ? "Đã nhập" : "Chờ Harry duyệt"),
+        );
+        if (canRemove(row, f.user)) {
+          const remove = button("Xoá đề xuất", async () => {
+            if (!confirm("Xoá đề xuất “" + row.ten + "”?")) return;
+            remove.disabled = true;
+            try {
+              await f.withdraw(row.id);
+              card.remove();
+              if (!list.childElementCount) list.textContent = "Chưa có đề xuất.";
+            } catch {
+              card.append(
+                label("p", "Không xoá được. Hãy tải lại danh sách để kiểm tra trạng thái."),
+                button("Tải lại", refresh),
+              );
+            }
+          });
+          card.append(document.createElement("br"), remove);
+        }
+        list.append(card);
+      }
+    } catch {
+      if (request !== version) return;
+      list.replaceChildren(label("p", "Không tải được đề xuất."), button("Thử lại", refresh));
+    }
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const fields = form.querySelector("fieldset")!;
+    if (fields.disabled) return;
+    let row: Proposal;
+    try {
+      row = proposal(new FormData(form), f.people, f.home);
+    } catch (error) {
+      status.textContent = (error as Error).message;
+      return;
+    }
+    fields.disabled = true;
+    status.textContent = "Đang gửi…";
+    try {
+      await f.propose(row);
+      form.reset();
+      previous = "";
+      syncLeap();
+      status.textContent = "Đã gửi đề xuất. Chờ Harry duyệt.";
+      void refresh();
+    } catch {
+      status.textContent = "Không gửi được đề xuất. Hãy kiểm tra kết nối và thử lại.";
+    } finally {
+      fields.disabled = false;
+    }
+  };
+  void refresh();
 }

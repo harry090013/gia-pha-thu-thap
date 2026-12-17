@@ -1,4 +1,5 @@
 import { connect } from "./shell.ts";
+import type { Sent } from "./events.ts";
 import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
 import { showFamily, type Family, type ParentLink, type Marriage } from "./ui.ts";
@@ -56,6 +57,23 @@ function start() {
       if (user !== active) return;
       const family: Family = {
         home: data.nha_id,
+        user,
+        events: () => read<Sent>("su_kien_de_xuat", "*"),
+        async propose(row) {
+          const { error } = await client.from("su_kien_de_xuat").insert(row);
+          if (error) throw error;
+        },
+        async withdraw(id) {
+          const { error } = await client
+            .from("su_kien_de_xuat")
+            .delete()
+            .eq("id", id)
+            .eq("da_nhap", false)
+            .eq("nguoi_sua", user)
+            .select("id")
+            .single();
+          if (error) throw error;
+        },
         people: overlay(people, pending),
         parents,
         marriages,
