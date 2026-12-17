@@ -220,7 +220,7 @@ img {
 }
 .save {
   position: sticky;
-  bottom: 0;
+  bottom: var(--tabs);
   background: #f6f5ed;
   padding: 8px 0 max(10px, env(safe-area-inset-bottom));
 }
@@ -236,4 +236,45 @@ p:not(:empty) {
 }
 [hidden] {
   display: none !important;
+}
+:root {
+  --tabs: calc(60px + env(safe-area-inset-bottom));
+}
+#tabs {
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--tabs);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: white;
+  box-shadow: 0 -1px 5px #143f3720;
+  z-index: 2;
+  flex-wrap: nowrap;
+}
+#tabs button {
+  padding: 4px;
+  font-size: 16px;
+  border: none;
+}
+#tabs [aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+#profile {
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+#viewer {
+  position: fixed;
+  inset: 0 0 var(--tabs);
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  text-align: center;
+}
+#viewer iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }

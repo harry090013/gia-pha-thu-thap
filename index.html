@@ -3,13 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
     <title>Gia phả gia đình</title>
   </head>
   <body>
     <header>
-      <div><strong>Gia phả gia đình</strong><button id="logout" hidden>Đăng xuất</button></div>
+      <div><strong>Gia phả gia đình</strong></div>
     </header>
     <main id="app"></main>
+    <section id="viewer" hidden></section>
+    <section id="profile" hidden>
+      <h1>Tôi</h1>
+      <p></p>
+      <button id="logout">Đăng xuất</button>
+    </section>
+    <nav id="tabs" aria-label="Điều hướng" hidden>
+      <button data-panel="viewer">Gia phả</button>
+      <button id="supplement" data-panel="app" hidden>Bổ sung</button>
+      <button data-panel="profile">Tôi</button>
+    </nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
