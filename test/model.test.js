@@ -24,14 +24,14 @@ test("Không tính mục mai táng cho người còn sống, chưa rõ không t�
     ten_thuong_goi: " ",
     nam_sinh: 1980,
   });
-  assert.equal(result.total, 10);
+  assert.equal(result.total, 12);
   assert.equal(result.done, 3);
   assert.ok(result.missing.includes("gioi_tinh"));
   assert.ok(result.missing.includes("ten_thuong_goi"));
 });
 test("Ảnh mộ tính một mục, năm sinh và ngày sinh không tính hai lần", () => {
   const p = { ...person, trang_thai: "da_mat", nam_sinh: 1980, ngay_sinh: parseDate("1980") };
-  assert.equal(progress(p).total, 15);
+  assert.equal(progress(p).total, 17);
   assert.equal(progress(p).done, 3);
   assert.equal(progress({ ...p, anh_mo: ["a", "b", "c"] }).done, 4);
 });
@@ -76,4 +76,25 @@ test("Thu nhỏ ảnh ngang, dọc, không phóng to hay làm chiều nhỏ thà
   assert.deepEqual(imageSize(100, 80), { width: 100, height: 80 });
   assert.deepEqual(imageSize(1, 5000, 400), { width: 1, height: 400 });
   assert.throws(() => imageSize(0, 100));
+});
+
+test("D13-8 giữ riêng nơi thường trú, năm mất và album sau khi nhận lại đề xuất", () => {
+  const before = { ...person, trang_thai: "da_mat", que_quan: "Quê gốc" };
+  const after = {
+    ...before,
+    noi_thuong_tru: "Huế",
+    ngay_mat: parseDate("1/6/2026"),
+    ngay_mat_am: parseDate("16/4/2026", true),
+    nam_mat: 2026,
+    album: Array.from({ length: 10 }, (_, i) => "a/" + i + ".jpg"),
+  };
+  const rows = changes(before, after);
+  assert.deepEqual(rows.map((r) => r.muc).sort(), [
+    "album",
+    "nam_mat",
+    "ngay_mat",
+    "ngay_mat_am",
+    "noi_thuong_tru",
+  ]);
+  assert.deepEqual(overlay([before], rows).get(before.id), after);
 });

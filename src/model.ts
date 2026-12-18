@@ -1,3 +1,4 @@
+import { lunarLabel } from "./date-parts.ts";
 export type Contact = { loai: string; giaTri: string; riengTu: boolean; uuTien: string };
 export type FamilyDate = {
   goc: string;
@@ -14,15 +15,18 @@ export type Info = {
   trang_thai: string | null;
   nam_sinh: number | null;
   ngay_sinh: FamilyDate | null;
+  ngay_mat: FamilyDate | null;
   nam_mat: number | null;
   ngay_mat_am: FamilyDate | null;
   noi_an_tang: string | null;
   ban_do_mo: string | null;
+  noi_thuong_tru: string | null;
   que_quan: string | null;
   chuc_tuoc: string | null;
   lien_he: Contact[] | null;
   tieu_su: string | null;
   chan_dung: string | null;
+  album: string[] | null;
   anh_mo: string[] | null;
 };
 export type Person = Info & { id: string; nha_id: string; doi: number };
@@ -43,15 +47,18 @@ export const empty: Info = {
   trang_thai: "chua_ro",
   nam_sinh: null,
   ngay_sinh: null,
+  ngay_mat: null,
   nam_mat: null,
   ngay_mat_am: null,
   noi_an_tang: null,
   ban_do_mo: null,
+  noi_thuong_tru: null,
   que_quan: null,
   chuc_tuoc: null,
   lien_he: [],
   tieu_su: null,
   chan_dung: null,
+  album: [],
   anh_mo: [],
 };
 export const fields = Object.keys(empty) as (keyof Info)[];
@@ -67,7 +74,7 @@ export function withPhone(p: Info, value: string) {
   else if (index >= 0) contacts.splice(index, 1);
   return contacts;
 }
-export const memorial = ["nam_mat", "ngay_mat_am", "noi_an_tang", "ban_do_mo", "anh_mo"] as const;
+export const memorial = ["ngay_mat", "ngay_mat_am", "noi_an_tang", "ban_do_mo", "anh_mo"] as const;
 export function progress(p: Info) {
   const items: Partial<Record<keyof Info, unknown>> = {
     ho_ten: p.ho_ten,
@@ -75,6 +82,8 @@ export function progress(p: Info) {
     gioi_tinh: p.gioi_tinh,
     trang_thai: p.trang_thai,
     ngay_sinh: p.ngay_sinh?.goc || p.nam_sinh,
+    noi_thuong_tru: p.noi_thuong_tru,
+    album: p.album,
     que_quan: p.que_quan,
     chuc_tuoc: p.chuc_tuoc,
     lien_he: phone(p),
@@ -82,7 +91,8 @@ export function progress(p: Info) {
     chan_dung: p.chan_dung,
   };
   if (p.trang_thai === "da_mat") {
-    for (const key of memorial) items[key] = p[key];
+    for (const key of memorial)
+      items[key] = key === "ngay_mat" ? p.ngay_mat?.goc || p.nam_mat : p[key];
   }
   const missing = Object.entries(items)
     .filter(([, value]) => !value || !String(value).trim() || value === "chua_ro")
@@ -112,15 +122,25 @@ export function overlay(
   }
   return byId;
 }
-export function parseDate(goc: string, lunar = false, nhuan = false): FamilyDate | null {
+export function parseDate(
+  goc: string,
+  lunar = false,
+  nhuan = false,
+  numericYear?: number | null,
+): FamilyDate | null {
   if (!goc) return null;
+  if (lunar && numericYear && goc.includes(" năm ")) {
+    const [day, month] = goc.split(" năm ")[0].split("/").map(Number);
+    if (goc !== lunarLabel(day, month, numericYear)) throw new Error("Năm âm lịch không khớp.");
+    goc = day + "/" + month + "/" + numericYear;
+  }
   const match = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/.exec(goc);
   const yearOnly = !lunar && /^\d{4}$/.test(goc);
   if (!match && !yearOnly)
     throw new Error(
       lunar
         ? "Ghi ngày giỗ dạng 15/7 hoặc 15/7/1980."
-        : "Ghi ngày sinh dạng 12/3/1980, 12/3 hoặc 1980.",
+        : "Ghi ngày dương lịch dạng 12/3/1980, 12/3 hoặc 1980.",
     );
   const ngay = match ? Number(match[1]) : null;
   const thang = match ? Number(match[2]) : null;
@@ -134,7 +154,8 @@ export function parseDate(goc: string, lunar = false, nhuan = false): FamilyDate
         ngay < 1 ||
         ngay > (lunar ? 30 : new Date(Date.UTC(nam ?? 2000, thang, 0)).getUTCDate())))
   )
-    throw new Error(lunar ? "Kiểm tra lại ngày giỗ âm lịch." : "Kiểm tra lại ngày sinh.");
+    throw new Error(lunar ? "Kiểm tra lại ngày giỗ âm lịch." : "Kiểm tra lại ngày dương lịch.");
+  if (lunar && ngay && thang && nam) goc = lunarLabel(ngay, thang, nam);
   return { goc, heLich: lunar ? "Âm lịch" : "Dương lịch", ngay, thang, nam, nhuan: lunar && nhuan };
 }
 export function imageSize(width: number, height: number, limit = 1600) {

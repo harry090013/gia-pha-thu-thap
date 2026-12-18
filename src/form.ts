@@ -9,7 +9,7 @@ import {
   type Person,
 } from "./model.ts";
 import { shrink } from "./images.ts";
-import { joinDate } from "./date-parts.ts";
+import { joinDate, suggestLunar } from "./date-parts.ts";
 import type { Family } from "./ui.ts";
 
 export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void) {
@@ -58,13 +58,22 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   name.pattern = ".*\\S.*";
   const common = input("ten_thuong_goi", "Tên thường gọi");
   const sex = select("gioi_tinh", "Giới tính", { chua_ro: "Chưa rõ", nam: "Nam", nu: "Nữ" });
-  function dateFields(key: "ngay_sinh" | "ngay_mat_am", title: string, original: string) {
+  function dateFields(
+    key: "ngay_sinh" | "ngay_mat" | "ngay_mat_am",
+    title: string,
+    original: string,
+  ) {
     const wrap = mark(key, title);
     const row = document.createElement("div");
     row.className = "date-row";
     wrap.append(row);
-    const birth = key === "ngay_sinh";
-    const [d, m, y] = birth && /^\d{4}$/.test(original) ? ["", "", original] : original.split("/");
+    const date = p[key];
+    const [d, m, y] =
+      date?.ngay && date.thang
+        ? [String(date.ngay), String(date.thang), String(date.nam ?? "")]
+        : /^\d{4}$/.test(original)
+          ? ["", "", original]
+          : original.replace(/\s*(?:nhuận\s*)?(?:âm lịch|âm|âl)$/iu, "").split("/");
     function part(label: string, value = "") {
       const caption = document.createElement("label");
       const node = document.createElement("input");
@@ -78,33 +87,27 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
     const day = part("Ngày", d);
     day.id = key;
     const month = part("Tháng", m);
-    const year = birth ? part("Năm", y) : null;
-    // Giữ năm trong ngày giỗ cũ khi sửa ngày, tháng hoặc tháng nhuận.
-    const read = () => {
-      const a = day.value.trim();
-      const b = month.value.trim();
-      return joinDate(a, b, year ? year.value.trim() : a || b ? y : "");
-    };
+    const year = part("Năm", y);
+    const read = () => joinDate(day.value.trim(), month.value.trim(), year.value.trim());
     const initial = read();
-    return () => {
-      const value = read();
-      return value === initial ? original : value;
-    };
+    return { day, month, year, read, value: () => (read() === initial ? original : read()) };
   }
   const lunarBirth = p.ngay_sinh?.heLich === "Âm lịch";
   const originalBirth = String(p.ngay_sinh?.goc || p.nam_sinh || "");
   const birth = lunarBirth
     ? () => originalBirth
-    : dateFields("ngay_sinh", "Ngày sinh dương lịch (có thể chỉ điền năm)", originalBirth);
+    : dateFields("ngay_sinh", "Ngày sinh dương lịch (có thể chỉ điền năm)", originalBirth).value;
   if (lunarBirth) input("ngay_sinh", "Ngày sinh âm lịch (đã có)", originalBirth).readOnly = true;
   const status = select("trang_thai", "Tình trạng", {
     chua_ro: "Chưa rõ",
     con_song: "Còn sống",
     da_mat: "Đã mất",
   });
-  const death = input("nam_mat", "Năm mất", p.nam_mat, "text", "Ví dụ 1990");
-  death.inputMode = "numeric";
-  const anniversary = dateFields("ngay_mat_am", "Ngày giỗ âm lịch", p.ngay_mat_am?.goc ?? "");
+  const originalDeath =
+    p.ngay_mat?.goc ||
+    (!p.ngay_mat && p.nam_mat && p.nam_mat !== p.ngay_mat_am?.nam ? String(p.nam_mat) : "");
+  const death = dateFields("ngay_mat", "Ngày mất dương lịch", originalDeath);
+  const anniversary = dateFields("ngay_mat_am", "Ngày mất âm lịch", p.ngay_mat_am?.goc ?? "");
   const leap = document.createElement("input");
   leap.type = "checkbox";
   leap.checked = !!p.ngay_mat_am?.nhuan;
@@ -112,22 +115,54 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   leapLabel.append(leap, " Tháng nhuận");
   leapLabel.className = "leap";
   sections.get("ngay_mat_am")!.querySelector(".date-row")!.append(leapLabel);
+  const preview = document.createElement("output");
+  sections.get("ngay_mat_am")!.append(preview);
+  let suggested = false;
+  sections.get("ngay_mat_am")!.oninput = () => {
+    suggested = false;
+  };
+  sections.get("ngay_mat")!.oninput = () => {
+    if (!suggested && (anniversary.read() || leap.checked)) return;
+    const solarYear = death.year.value.trim();
+    const result = /^\d{4}$/.test(solarYear)
+      ? suggestLunar(Number(death.day.value), Number(death.month.value), Number(solarYear))
+      : undefined;
+    anniversary.day.value = String(result?.ngay ?? "");
+    anniversary.month.value = String(result?.thang ?? "");
+    anniversary.year.value = String(result?.nam ?? "");
+    leap.checked = result?.nhuan ?? false;
+    suggested = !!result;
+  };
   const grave = input("noi_an_tang", "Nơi an táng");
   const map = input("ban_do_mo", "Link bản đồ mộ", p.ban_do_mo, "text", "https://…");
   map.inputMode = "url";
   map.maxLength = 500;
-  const home = input("que_quan", "Quê quán");
-  const job = input("chuc_tuoc", "Chức tước");
+  const home = input("que_quan", "Quê quán", p.que_quan, "text", "quê gốc, vd vợ từ nơi khác về");
+  const residence = input("noi_thuong_tru", "Nơi thường trú hiện nay");
+  const job = input(
+    "chuc_tuoc",
+    "Nghề nghiệp, thành tựu",
+    p.chuc_tuoc,
+    "text",
+    "Vd: giáo viên; huân chương…",
+  );
   const tel = input("lien_he", "Số điện thoại", phone(p), "tel");
   const bio = document.createElement("textarea");
   bio.id = "tieu_su";
   bio.rows = 4;
-  bio.placeholder = "Nơi ở, nghề nghiệp, việc đã làm…";
+  bio.placeholder = "Những việc đã làm…";
   bio.value = p.tieu_su ?? "";
-  mark("tieu_su", "Tiểu sử ngắn (ghi cả nơi ở, nghề nghiệp)").append(bio);
+  mark("tieu_su", "Tiểu sử ngắn").append(bio);
 
-  function images(key: "chan_dung" | "anh_mo", paths: string[], limit: number) {
-    const wrap = mark(key, key === "chan_dung" ? "Ảnh chân dung (1 ảnh)" : "Ảnh mộ (tối đa 3 ảnh)");
+  function images(key: "chan_dung" | "anh_mo" | "album", paths: string[], limit: number) {
+    const wrap = mark(
+      key,
+      key === "chan_dung"
+        ? "Ảnh chân dung (1 ảnh)"
+        : key === "album"
+          ? "Album ảnh (tối đa 10)"
+          : "Ảnh mộ (tối đa 3 ảnh)",
+    );
     const slots = [...paths] as (File | string)[];
     const gallery = document.createElement("div");
     const picker = document.createElement("input");
@@ -193,6 +228,7 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
     };
   }
   const portrait = images("chan_dung", p.chan_dung ? [p.chan_dung] : [], 1);
+  const album = images("album", p.album ?? [], 10);
   const graves = images("anh_mo", p.anh_mo ?? [], 3);
   function group(title: string, ...keys: (keyof Info)[]) {
     const panel = document.createElement("details");
@@ -202,14 +238,20 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
     return { panel, heading, title };
   }
   const basic = group("Cơ bản", "ho_ten", "ten_thuong_goi", "gioi_tinh", "trang_thai");
-  const dates = group("Ngày sinh – mất", "ngay_sinh", "nam_mat", "ngay_mat_am");
+  const dates = group("Ngày sinh – mất", "ngay_sinh", "ngay_mat", "ngay_mat_am");
   const burial = group("Mộ phần", "noi_an_tang", "ban_do_mo", "anh_mo");
   const groups = [
     basic,
     dates,
     burial,
-    group("Ảnh chân dung", "chan_dung"),
-    group("Quê quán, chức tước, liên hệ", "que_quan", "chuc_tuoc", "lien_he"),
+    group("Ảnh", "chan_dung", "album"),
+    group(
+      "Quê quán, thường trú, nghề nghiệp, liên hệ",
+      "que_quan",
+      "noi_thuong_tru",
+      "chuc_tuoc",
+      "lien_he",
+    ),
     group("Tiểu sử", "tieu_su"),
   ];
   box.addEventListener(
@@ -222,6 +264,11 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   );
   const summary = document.createElement("p");
   function refresh() {
+    try {
+      preview.textContent = parseDate(anniversary.read(), true, leap.checked)?.goc ?? "";
+    } catch {
+      preview.textContent = "";
+    }
     const dead = status.value === "da_mat";
     const newlyDead = dead && burial.panel.hidden;
     burial.panel.hidden = !dead;
@@ -234,16 +281,20 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
         key === "ngay_sinh"
           ? birth()
           : key === "ngay_mat_am"
-            ? anniversary()
-            : key === "chan_dung"
-              ? portrait.count()
-              : key === "anh_mo"
-                ? graves.count()
-                : wrap
-                    .querySelector<
-                      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-                    >("input,select,textarea")!
-                    .value.trim();
+            ? anniversary.value()
+            : key === "ngay_mat"
+              ? death.value()
+              : key === "album"
+                ? album.count()
+                : key === "chan_dung"
+                  ? portrait.count()
+                  : key === "anh_mo"
+                    ? graves.count()
+                    : wrap
+                        .querySelector<
+                          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+                        >("input,select,textarea")!
+                        .value.trim();
       const missing = !val || val === "chua_ro";
       wrap.classList.toggle("missing", missing);
       if (!missing) done++;
@@ -281,6 +332,7 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
         | "ho_ten"
         | "ten_thuong_goi"
         | "que_quan"
+        | "noi_thuong_tru"
         | "chuc_tuoc"
         | "tieu_su"
         | "gioi_tinh"
@@ -298,6 +350,7 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
       set("gioi_tinh", sex.value);
       set("trang_thai", status.value);
       set("que_quan", text(home));
+      set("noi_thuong_tru", text(residence));
       set("chuc_tuoc", text(job));
       set("tieu_su", text(bio));
       if (text(tel) !== phone(p)) next.lien_he = withPhone(p, text(tel));
@@ -306,15 +359,18 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
         next.nam_sinh = next.ngay_sinh?.nam ?? null;
       }
       if (status.value === "da_mat") {
-        if (text(death) && !/^[1-9]\d{3}$/.test(text(death)))
-          throw new Error("Năm mất cần 4 chữ số.");
-        next.nam_mat = Number(text(death)) || null;
-        if (
-          anniversary() !== (p.ngay_mat_am?.goc ?? "") ||
-          leap.checked !== !!p.ngay_mat_am?.nhuan
-        ) {
-          next.ngay_mat_am = parseDate(anniversary(), true, leap.checked);
-        }
+        const solarChanged = death.value() !== originalDeath;
+        const lunarChanged =
+          anniversary.value() !== (p.ngay_mat_am?.goc ?? "") ||
+          leap.checked !== !!p.ngay_mat_am?.nhuan;
+        if (solarChanged) next.ngay_mat = parseDate(death.read());
+        if (lunarChanged) next.ngay_mat_am = parseDate(anniversary.read(), true, leap.checked);
+        if (solarChanged || lunarChanged)
+          next.nam_mat =
+            next.ngay_mat?.nam ??
+            (!solarChanged && originalDeath && !p.ngay_mat
+              ? p.nam_mat
+              : (next.ngay_mat_am?.nam ?? null));
         set("noi_an_tang", text(grave));
         if (text(map) && text(map) !== p.ban_do_mo && !/^https:\/\/[^/\s]+/i.test(text(map)))
           throw new Error("Link bản đồ mộ cần bắt đầu bằng https:// và có tên miền.");
@@ -330,6 +386,7 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
     navigation.forEach((button) => (button.disabled = true));
     message.textContent = "Đang lưu…";
     try {
+      if (p.album || album.count()) next.album = await album.upload();
       next.chan_dung = (await portrait.upload())[0] ?? null;
       if (status.value === "da_mat" && (p.anh_mo || graves.count()))
         next.anh_mo = await graves.upload();
