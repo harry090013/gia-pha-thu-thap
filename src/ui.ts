@@ -12,6 +12,7 @@ export type Family = {
   withdraw: (id: string) => Promise<void>;
   people: Map<string, Person>;
   home: string;
+  houses: { id: string; thu_tu: number | null }[];
   parents: ParentLink[];
   marriages: Marriage[];
   save: (rows: Change[]) => Promise<void>;
@@ -65,7 +66,11 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     search.setAttribute("aria-label", "Tìm theo tên");
     search.value = query;
     const list = document.createElement("div");
-    const order = treeOrder(f.people, f.parents, f.marriages);
+    const rootOrder = new Map<string, number>();
+    for (const { id, thu_tu } of f.houses) {
+      if (thu_tu != null) rootOrder.set(id, thu_tu);
+    }
+    const order = treeOrder(f.people, f.parents, f.marriages, rootOrder);
     const people = [...f.people.values()]
       .filter((p) => all || own(p))
       .sort((a, b) => order.get(a.id)! - order.get(b.id)!);

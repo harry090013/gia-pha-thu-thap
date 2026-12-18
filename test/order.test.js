@@ -10,6 +10,18 @@ function child(parent_id, child_id, thu_tu) {
   return { parent_id, child_id, thu_tu, loai: "ruot" };
 }
 
+test("Thứ tự nhà đời 12 quyết định cả thứ tự con đời 13", () => {
+  const people = family([
+    ["A", 12, "An"],
+    ["B", 12, "Bình"],
+    ["A1", 13],
+    ["B1", 13],
+  ]);
+  const parents = [child("A", "A1", 1), child("B", "B1", 1)];
+  const order = treeOrder(people, parents, [], new Map([["A", 2], ["B", 1]]));
+  assert.deepEqual([...order.keys()], ["B", "A", "B1", "A1"]);
+});
+
 test("Theo đời, nhánh và thứ tự sinh, người lẻ cuối đời theo tên", () => {
   const people = family([
     ["C1", 14],

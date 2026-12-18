@@ -8,6 +8,7 @@ export function treeOrder(
   people: ReadonlyMap<string, Member>,
   parents: readonly ParentLink[],
   marriages: readonly Marriage[],
+  rootOrder?: ReadonlyMap<string, number>,
 ) {
   const generations = new Map<number, Member[]>();
   for (const p of people.values()) {
@@ -54,9 +55,17 @@ export function treeOrder(
 
   for (const doi of [...generations.keys()].sort((a, b) => a - b)) {
     const group = generations.get(doi)!;
-    const rank = (id: string) =>
-      childRank.get(id) ?? (children.has(id) || spouses.has(id) ? childRank.size : Infinity);
-    group.sort((a, b) => rank(a.id) - rank(b.id) || a.ho_ten.localeCompare(b.ho_ten, "vi"));
+    const isRoot = (id: string) => !hasParent.has(id) && !attached.has(id);
+    const rank = (id: string) => {
+      if (rootOrder?.size && isRoot(id)) return childRank.size;
+      return childRank.get(id) ?? (children.has(id) || spouses.has(id) ? childRank.size : Infinity);
+    };
+    const houseRank = (id: string) => (isRoot(id) ? rootOrder?.get(id) ?? Infinity : Infinity);
+    group.sort((a, b) =>
+      rank(a.id) - rank(b.id) ||
+      houseRank(a.id) - houseRank(b.id) ||
+      a.ho_ten.localeCompare(b.ho_ten, "vi"),
+    );
     for (const { id } of group) {
       if (attached.has(id)) continue;
       place(id);

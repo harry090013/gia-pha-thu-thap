@@ -48,15 +48,17 @@ function start() {
   async function openFamily(user: string, data: { nha_id: string }, app: HTMLElement, person = "") {
     app.textContent = "Đang tải dữ liệu nhà…";
     try {
-      const [people, parents, marriages, pending] = await Promise.all([
+      const [people, parents, marriages, pending, houses] = await Promise.all([
         read<Person>("nguoi", ["id", "nha_id", "doi", ...fields].join(",")),
         read<ParentLink>("quan_he", "parent_id,child_id,thu_tu,loai"),
         read<Marriage>("hon_phoi", "a,b,thu_tu"),
         read<Parameters<typeof overlay>[1][number]>("thay_doi", "nguoi_id,muc,gia_tri_moi", true),
+        read<Family["houses"][number]>("nha", "id,thu_tu"),
       ]);
       if (user !== active) return;
       const family: Family = {
         home: data.nha_id,
+        houses,
         user,
         events: () => read<Sent>("su_kien_de_xuat", "*"),
         async propose(row) {
