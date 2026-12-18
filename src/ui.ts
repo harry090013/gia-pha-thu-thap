@@ -2,8 +2,9 @@ import { empty, progress, type Change, type Person } from "./model.ts";
 import { edit } from "./form.ts";
 import { canRemove, proposal, suggestName, type Proposal, type Sent } from "./events.ts";
 
-export type ParentLink = { parent_id: string; child_id: string; thu_tu: number; loai: string };
-export type Marriage = { a: string; b: string };
+import { treeOrder, type ParentLink, type Marriage } from "./order.ts";
+
+export type { ParentLink, Marriage };
 export type Family = {
   user: string;
   events: () => Promise<Sent[]>;
@@ -44,7 +45,6 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
   app.replaceChildren(root);
   const own = (p: Person) => p.nha_id === f.home;
   const name = (id: string) => f.people.get(id)?.ho_ten ?? id;
-  const sort = (a: Person, b: Person) => a.doi - b.doi || a.ho_ten.localeCompare(b.ho_ten, "vi");
   function showList(notice = "") {
     root.replaceChildren();
     const nav = document.createElement("nav");
@@ -65,7 +65,10 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     search.setAttribute("aria-label", "Tìm theo tên");
     search.value = query;
     const list = document.createElement("div");
-    const people = [...f.people.values()].filter((p) => all || own(p)).sort(sort);
+    const order = treeOrder(f.people, f.parents, f.marriages);
+    const people = [...f.people.values()]
+      .filter((p) => all || own(p))
+      .sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     root.append(nav, label("h1", all ? "Cả cây gia phả" : "Nhà " + name(f.home)), search);
     if (!all && people.length) {
       const values = people.map(progress);

@@ -51,7 +51,7 @@ function start() {
       const [people, parents, marriages, pending] = await Promise.all([
         read<Person>("nguoi", ["id", "nha_id", "doi", ...fields].join(",")),
         read<ParentLink>("quan_he", "parent_id,child_id,thu_tu,loai"),
-        read<Marriage>("hon_phoi", "a,b"),
+        read<Marriage>("hon_phoi", "a,b,thu_tu"),
         read<Parameters<typeof overlay>[1][number]>("thay_doi", "nguoi_id,muc,gia_tri_moi", true),
       ]);
       if (user !== active) return;
