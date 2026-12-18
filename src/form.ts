@@ -11,8 +11,15 @@ import {
 import { shrink } from "./images.ts";
 import { joinDate, suggestLunar } from "./date-parts.ts";
 import type { Family } from "./ui.ts";
+import { ageGuard, nameField, showSpouseGap } from "./form-checks.ts";
 
-export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void) {
+export function edit(
+  root: HTMLElement,
+  p: Person,
+  f: Family,
+  saved: () => void,
+  open: (p: Person) => void,
+) {
   const writable = p.nha_id === f.home;
   const form = document.createElement("form");
   const box = document.createElement("fieldset");
@@ -57,6 +64,8 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   name.required = true;
   name.pattern = ".*\\S.*";
   const common = input("ten_thuong_goi", "Tên thường gọi");
+  const readName = nameField(name);
+  const readCommon = nameField(common);
   const sex = select("gioi_tinh", "Giới tính", { chua_ro: "Chưa rõ", nam: "Nam", nu: "Nữ" });
   function dateFields(
     key: "ngay_sinh" | "ngay_mat" | "ngay_mat_am",
@@ -88,6 +97,13 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
     day.id = key;
     const month = part("Tháng", m);
     const year = part("Năm", y);
+    if (writable && key === "ngay_sinh") {
+      const partners = f.marriages
+        .filter((r) => r.a === p.id || r.b === p.id)
+        .map((r) => f.people.get(r.a === p.id ? r.b : r.a))
+        .filter((other): other is Person => !!other);
+      showSpouseGap(year, partners);
+    }
     const read = () => joinDate(day.value.trim(), month.value.trim(), year.value.trim());
     const initial = read();
     return { day, month, year, read, value: () => (read() === initial ? original : read()) };
@@ -321,6 +337,7 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
   const bar = document.createElement("div");
   bar.className = "save";
   bar.append(message, submit);
+  const canSave = ageGuard(form, message, f, open);
   form.append(bar);
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -345,8 +362,8 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
         next[key] = value;
     }
     try {
-      set("ho_ten", text(name));
-      set("ten_thuong_goi", text(common));
+      set("ho_ten", readName());
+      set("ten_thuong_goi", readCommon());
       set("gioi_tinh", sex.value);
       set("trang_thai", status.value);
       set("que_quan", text(home));
@@ -380,6 +397,11 @@ export function edit(root: HTMLElement, p: Person, f: Family, saved: () => void)
       message.textContent = (e as Error).message;
       return;
     }
+    if (
+      (next.ngay_sinh !== p.ngay_sinh || next.gioi_tinh !== p.gioi_tinh) &&
+      !canSave({ ...p, ...next })
+    )
+      return;
     box.disabled = true;
     submit.disabled = true;
     const navigation = root.querySelectorAll<HTMLButtonElement>("button:not(form button)");

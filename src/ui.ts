@@ -1,4 +1,5 @@
-import { empty, progress, type Change, type Person } from "./model.ts";
+import { empty, parseDate, progress, type Change, type Person } from "./model.ts";
+import { ageGuard, nameField, showSpouseGap } from "./form-checks.ts";
 import { edit } from "./form.ts";
 import { canRemove, proposal, suggestName, type Proposal, type Sent } from "./events.ts";
 
@@ -45,6 +46,14 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
   const root = document.createElement("div");
   app.replaceChildren(root);
   const own = (p: Person) => p.nha_id === f.home;
+  function hint(p: Person) {
+    const note = label(
+      "small",
+      "Thêm con của " + p.ho_ten + ". Muốn thêm anh chị em thì vào cha/mẹ của " + p.ho_ten + ".",
+    );
+    note.className = "child-hint";
+    return note;
+  }
   const name = (id: string) => f.people.get(id)?.ho_ten ?? id;
   function showList(notice = "") {
     root.replaceChildren();
@@ -132,6 +141,7 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
               },
               "plus",
             ),
+            hint(p),
           );
         list.append(card);
       }
@@ -183,10 +193,11 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     if (own(p))
       links.append(
         button("+ Thêm con", () => add(p)),
+        hint(p),
         button("+ Thêm vợ/chồng", () => add(p, true)),
       );
     root.append(links);
-    edit(root, p, f, () => showList("Đã lưu thông tin của " + p.ho_ten + "."));
+    edit(root, p, f, () => showList("Đã lưu thông tin của " + p.ho_ten + "."), detail);
     window.scrollTo(0, 0);
   }
   function add(parent: Person, spouse = false) {
@@ -199,6 +210,8 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     );
     const form = document.createElement("form");
     form.innerHTML = `<fieldset><label>Họ tên<input name="fullname" required pattern=".*\\S.*"></label>
+ <label>Tên thường gọi<input name="common"></label>
+ <label>Năm sinh (nên điền)<input name="year" inputmode="numeric" maxlength="4" pattern="[1-9][0-9]{3}" title="Nhập năm sinh gồm 4 chữ số"></label>
  <label>Giới tính<select name="sex"><option value="chua_ro">Chưa rõ</option><option value="nam">Nam</option><option value="nu">Nữ</option></select></label>
  ${spouse ? "" : '<label>Quan hệ<select name="kind"><option value="ruot">Con ruột</option><option value="nuoi">Con nuôi</option><option value="chua_ro">Chưa rõ</option></select></label>'}</fieldset>
  <p role="alert"></p><button class="primary">Lưu và mở phiếu</button>`;
@@ -208,17 +221,25 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
     const relation = crypto.randomUUID();
     const submit = form.querySelector("button")!;
     const message = form.querySelector("p")!;
+    const readName = nameField(form.querySelector<HTMLInputElement>('[name="fullname"]')!);
+    const readCommon = nameField(form.querySelector<HTMLInputElement>('[name="common"]')!);
+    const canSave = ageGuard(form, message, f, detail);
+    if (spouse) showSpouseGap(form.querySelector<HTMLInputElement>('[name="year"]')!, [parent]);
     let created = false;
     form.onsubmit = async (event) => {
       event.preventDefault();
       const value = (key: string) =>
         (form.elements.namedItem(key) as HTMLInputElement).value.trim().normalize();
+      const birth = parseDate(value("year"));
       const child = {
         ...empty,
         id,
         nha_id: f.home,
         doi: parent.doi + (spouse ? 0 : 1),
-        ho_ten: value("fullname"),
+        ho_ten: readName(),
+        ten_thuong_goi: readCommon() || null,
+        ngay_sinh: birth,
+        nam_sinh: birth?.nam ?? null,
         gioi_tinh: value("sex"),
       };
       const siblings = f.parents.filter((r) => r.parent_id === parent.id);
@@ -237,6 +258,7 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
             loai: value("kind"),
             thu_tu: 1 + Math.max(0, ...siblings.map((r) => r.thu_tu)),
           };
+      if (link.child_id !== undefined && !canSave(child, [link])) return;
       back.disabled = true;
       form.querySelector("fieldset")!.disabled = true;
       submit.disabled = true;

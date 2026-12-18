@@ -271,6 +271,16 @@ img {
 p:not(:empty) {
   margin: 10px 0;
 }
+.child-hint {
+  display: block;
+  padding: 4px 8px 8px;
+}
+[role="alert"].age-warning {
+  line-height: 1.4;
+  background: #fff0ad;
+  color: #624200;
+  padding: 8px;
+}
 [role="alert"] {
   color: #943b13;
 }
