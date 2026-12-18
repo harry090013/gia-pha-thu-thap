@@ -266,17 +266,24 @@ function showEvents(root: HTMLElement, f: Family, back: () => void) {
     <option value="khac">Khác</option></select></label>
     <label>Liên quan đến ai<select name="nguoi_id"><option value="">Không chọn</option></select></label>
     <label>Tên sự kiện<input name="ten" maxlength="160" required></label>
+    <div class="calendar-row">
     <label>Lịch<select name="he_lich"><option value="am">Âm lịch</option>
     <option value="duong">Dương lịch</option></select></label>
-    <label><input type="checkbox" name="nhuan"> Tháng nhuận</label>
     <label>Lặp lại<select name="lap_lai"><option value="hang_nam">Hằng năm</option>
     <option value="mot_lan">Một lần</option></select></label>
+    </div>
+    <label><input type="checkbox" name="nhuan"> Tháng nhuận</label>
+    <div class="date-row">
     <label>Ngày<input name="ngay" inputmode="numeric" maxlength="2" required></label>
     <label>Tháng<input name="thang" inputmode="numeric" maxlength="2" required></label>
-    <label>Năm (cần cho sự kiện một lần)<input name="nam" inputmode="numeric" maxlength="4"></label>
+    <label>Năm<input name="nam" inputmode="numeric" maxlength="4" aria-describedby="year-hint"></label>
+    </div>
+    <small id="year-hint">Cần điền năm cho sự kiện một lần.</small>
+    <details><summary>Thêm chi tiết (không bắt buộc)</summary>
     <label>Địa điểm<input name="dia_diem" maxlength="250"></label>
     <label>Giờ<input name="gio" maxlength="40" placeholder="Ví dụ 08:30"></label>
     <label>Ghi chú<textarea name="ghi_chu" maxlength="2000"></textarea></label>
+    </details>
     <button class="primary" type="submit">Gửi đề xuất</button></fieldset>`;
   const field = (key: string) =>
     form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
@@ -344,7 +351,7 @@ function showEvents(root: HTMLElement, f: Family, back: () => void) {
               .filter(Boolean)
               .join(" · "),
           ),
-          label("strong", row.da_nhap ? "Đã nhập" : "Chờ Harry duyệt"),
+          label("strong", row.da_nhap ? "Đã nhập" : "Chờ Quang Hiếu duyệt"),
         );
         if (canRemove(row, f.user)) {
           const remove = button("Xoá đề xuất", async () => {
@@ -388,7 +395,7 @@ function showEvents(root: HTMLElement, f: Family, back: () => void) {
       form.reset();
       previous = "";
       syncLeap();
-      status.textContent = "Đã gửi đề xuất. Chờ Harry duyệt.";
+      status.textContent = "Đã gửi đề xuất. Chờ Quang Hiếu duyệt.";
       void refresh();
     } catch {
       status.textContent = "Không gửi được đề xuất. Hãy kiểm tra kết nối và thử lại.";

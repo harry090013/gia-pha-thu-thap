@@ -16,7 +16,7 @@ const key =
   env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 if (!url || !key)
-  app.textContent = "Chưa cấu hình kết nối. Vui lòng báo Harry kiểm tra hai biến VITE_SUPABASE.";
+  app.textContent = "Chưa cấu hình kết nối. Vui lòng báo Quang Hiếu kiểm tra hai biến VITE_SUPABASE.";
 else start();
 
 function start() {
@@ -171,7 +171,7 @@ function start() {
         };
       }
       if (!lock.data) {
-        viewer.textContent = "Chưa được cấp quyền xem gia phả. Vui lòng liên hệ Harry.";
+        viewer.textContent = "Chưa được cấp quyền xem gia phả. Vui lòng liên hệ Quang Hiếu.";
         await keyStore(user, null).catch(() => undefined);
         return;
       }
@@ -275,7 +275,7 @@ function start() {
     tabs.hidden = true;
     select(app);
     app.innerHTML = `<section class="login"><small>GIA PHẢ GIA ĐÌNH</small>
- <h1>Đăng nhập</h1><p>Dùng tài khoản Harry đã cấp.</p>
+ <h1>Đăng nhập</h1><p>Dùng tài khoản Quang Hiếu đã cấp.</p>
  <form><label>Tên đăng nhập<input name="user" autocapitalize="none" autocomplete="username" required></label>
  <label>Mật khẩu<input type="password" name="password" autocomplete="off" required></label>
  <p role="alert"></p><button class="primary">Đăng nhập</button></form></section>`;
