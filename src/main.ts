@@ -120,6 +120,7 @@ export function start(url: string, key: string) {
           if (error) throw error;
         },
         people: overlay(people, pending),
+        pending,
         parents,
         marriages,
         async save(rows) {

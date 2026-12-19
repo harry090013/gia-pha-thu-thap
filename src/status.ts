@@ -24,6 +24,7 @@ export type Group = {
 export type Groups = Record<Status | "lich_su", Group[]>;
 const labels: Record<string, string> = {
   ...fieldLabels,
+  con_ngoai: "Con (cháu ngoại)",
   them_nguoi: "Thêm người mới",
   them_quan_he: "Thêm quan hệ cha mẹ – con",
   them_hon_phoi: "Thêm vợ chồng",

@@ -16,6 +16,7 @@ import { nhacText, type Groups, type Group, type Reminder } from "./status.ts";
 import { empty, parseDate, progress, type Change, type Person } from "./model.ts";
 import { ageGuard, nameField, showSpouseGap } from "./form-checks.ts";
 import { edit } from "./form.ts";
+import { childForm, showNotes } from "./con-ngoai.ts";
 import { canRemove, proposal, suggestName, type Proposal, type Sent } from "./events.ts";
 
 import { treeOrder, type ParentLink, type Marriage } from "./order.ts";
@@ -27,6 +28,7 @@ export type Family = {
   propose: (row: Proposal) => Promise<void>;
   withdraw: (id: string) => Promise<void>;
   people: Map<string, Person>;
+  pending: Pick<Change, "nguoi_id" | "muc" | "gia_tri_moi">[];
   home: string;
   houses: { id: string; thu_tu: number | null }[];
   parents: ParentLink[];
@@ -249,6 +251,19 @@ export function showFamily(app: HTMLElement, f: Family, person = "") {
   function add(parent: Person, spouse = false) {
     if (!own(parent)) return;
     const back = button("‹ Quay lại", () => detail(parent));
+    if (childForm(parent, f.parents, spouse) === "con_ngoai") {
+      root.replaceChildren(
+        back,
+        label("h1", "Con (cháu ngoại)"),
+        label("p", "Con của " + parent.ho_ten),
+      );
+      showNotes(root, f, parent.id, () => {
+        detail(parent);
+        toast("Đã gửi đề xuất.");
+      });
+      window.scrollTo(0, 0);
+      return;
+    }
     root.replaceChildren(
       back,
       label("h1", spouse ? "Thêm vợ/chồng" : "Thêm con"),
