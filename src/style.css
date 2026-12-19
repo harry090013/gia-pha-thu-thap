@@ -466,3 +466,90 @@ body:has(#back:not([hidden])) {
   background: #e5eee9;
   color: #214b40;
 }
+
+#community {
+  max-width: 690px;
+  margin: auto;
+  padding: 16px 16px calc(var(--tabs) + 28px);
+  overflow-wrap: anywhere;
+}
+#community h2 {
+  position: sticky;
+  top: 0;
+  background: #f6f5ed;
+  padding-block: 8px;
+}
+.memory-filters,
+.memory-date {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.memory-date {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.memory-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.memory-card img {
+  float: left;
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin: 0 12px 0 0;
+}
+#community small {
+  display: block;
+  font-weight: 400;
+}
+#community article > strong {
+  font-size: 1.4rem;
+  display: block;
+  margin-top: 18px;
+}
+#community figure {
+  margin: 20px 0;
+}
+#community article img {
+  max-height: none;
+}
+#community figcaption {
+  text-align: center;
+  color: var(--green);
+}
+#community .story {
+  white-space: pre-wrap;
+  margin: 20px 0;
+}
+#community label {
+  display: block;
+  margin: 12px 0;
+}
+#community .tags button {
+  background: #e5eee9;
+  border-radius: 24px;
+}
+#community form button {
+  margin: 4px 4px 4px 0;
+}
+#tabs button {
+  min-width: 0;
+  line-height: 1.1;
+}
+@media (max-width: 380px) {
+  #tabs {
+    gap: 2px;
+  }
+  #tabs button {
+    font-size: 14px;
+  }
+  .memory-filters {
+    grid-template-columns: 1fr;
+  }
+}

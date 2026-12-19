@@ -1,3 +1,16 @@
+import {
+  chronology,
+  filterMemories,
+  fold,
+  when,
+  validateDraft,
+  noticeTarget,
+  type Draft,
+  type Memory,
+  type Notice,
+  type Photo,
+} from "./memories.ts";
+import { shrink } from "./images.ts";
 import { nhacText, type Groups, type Group, type Reminder } from "./status.ts";
 import { empty, parseDate, progress, type Change, type Person } from "./model.ts";
 import { ageGuard, nameField, showSpouseGap } from "./form-checks.ts";
@@ -502,4 +515,288 @@ export function showProposals(
   history.append(label("summary", "Lịch sử (" + groups.lich_su.length + ")"));
   for (const group of groups.lich_su) history.append(card(group));
   root.append(history);
+}
+
+type MemoryView = {
+  user: string;
+  names: Map<string, string>;
+  urls: Map<string, string>;
+  reasons: Map<string, string>;
+  save: (draft: Draft, images: Map<string, Blob>, original?: Memory) => Promise<void>;
+  remove: (original: Memory) => Promise<void>;
+};
+function memoryImage(url: string, alt: string) {
+  const img = document.createElement("img");
+  img.src = url;
+  img.alt = alt;
+  return img;
+}
+function heading(root: HTMLElement, row: Memory, v: MemoryView) {
+  root.append(label("strong", row.tieu_de), label("small", row.tac_gia + " · " + when(row)));
+  if (row.nguoi_dang !== v.user) return;
+  if (row.trang_thai === "cho") root.append(label("small", "Chờ duyệt"));
+  if (row.trang_thai === "tu_choi") {
+    const reason = v.reasons.get(row.id);
+    root.append(label("small", "Bị từ chối" + (reason ? " · " + reason : "")));
+  }
+}
+export function showMemories(root: HTMLElement, rows: Memory[], v: MemoryView) {
+  root.innerHTML =
+    '<h1>Ký ức</h1><div class="memory-filters"><input type="search" aria-label="Người được gắn tên" placeholder="Người được gắn tên"><input type="search" aria-label="Tác giả" placeholder="Tác giả"></div>';
+  root
+    .querySelector("h1")!
+    .after(button("Viết ký ức", () => (location.hash = "ky-uc/viet"), "primary"));
+  const [person, author] = root.querySelectorAll("input");
+  const list = document.createElement("div");
+  root.append(list);
+  function render() {
+    list.replaceChildren();
+    const groups = chronology(filterMemories(rows, v.names, person.value, author.value));
+    if (!groups.size)
+      list.textContent = rows.length ? "Không tìm thấy bài phù hợp." : "Chưa có ký ức.";
+    for (const [decade, years] of groups) {
+      list.append(label("h2", decade === null ? "Chưa rõ năm" : "Thập niên " + decade));
+      for (const [year, items] of years) {
+        if (year !== null) list.append(label("h3", String(year)));
+        for (const row of items) {
+          const card = button("", () => (location.hash = "ky-uc/" + row.id), "memory-card");
+          const url = v.urls.get(row.anh[0]?.path);
+          if (url) {
+            const img = memoryImage(url, "");
+            img.loading = "lazy";
+            card.append(img);
+          }
+          heading(card, row, v);
+          list.append(card);
+        }
+      }
+    }
+  }
+  person.oninput = author.oninput = render;
+  render();
+}
+function toList() {
+  location.hash = "ky-uc";
+}
+export function showMemory(root: HTMLElement, row: Memory, v: MemoryView) {
+  root.replaceChildren(button("‹ Ký ức", toList));
+  const article = document.createElement("article");
+  heading(article, row, v);
+  const story = label("p", row.noi_dung);
+  story.className = "story";
+  article.append(story);
+  if (row.nguoi_ids.length)
+    article.append(
+      label(
+        "p",
+        "Gắn tên · " + row.nguoi_ids.map((id) => v.names.get(id) || "Chưa rõ tên").join(", "),
+      ),
+    );
+  for (const p of row.anh) {
+    const figure = document.createElement("figure");
+    const url = v.urls.get(p.path);
+    figure.append(
+      url ? memoryImage(url, p.chu_thich) : "Không tải được ảnh.",
+      label("figcaption", p.chu_thich),
+    );
+    article.append(figure);
+  }
+  root.append(article);
+  if (row.nguoi_dang === v.user && row.trang_thai === "cho") {
+    const remove = button("Xoá bài", async () => {
+      if (!confirm("Xoá bài và ảnh kèm theo?")) return;
+      remove.disabled = true;
+      try {
+        await v.remove(row);
+      } catch {
+        alert("Không xoá được bài. Hãy tải lại và kiểm tra trạng thái.");
+        remove.disabled = false;
+      }
+    });
+    root.append(
+      button("Sửa bài", () => writeMemory(root, v, row)),
+      " ",
+      remove,
+    );
+  }
+}
+export function showNotices(root: HTMLElement, rows: Notice[]) {
+  root.replaceChildren(label("h1", "Thông báo"));
+  if (!rows.length) root.append("Chưa có thông báo.");
+  for (const row of rows) {
+    const link = button(row.tieu_de, () => (location.hash = row.lien_ket), "memory-card");
+    link.disabled = !noticeTarget(row.lien_ket);
+    link.append(label("small", new Date(row.luc).toLocaleString("vi-VN")));
+    root.append(link);
+  }
+}
+
+export function writeMemory(root: HTMLElement, v: MemoryView, row?: Memory) {
+  root.innerHTML = `<h1></h1><form><fieldset>
+ <label>Tác giả<input name="author" list="last-author" autocomplete="off" required></label><datalist id="last-author"></datalist>
+ <label>Tiêu đề<input name="title" required></label>
+ <div class="memory-date">
+ <label>Năm<input type="number" inputmode="numeric" name="year" min="1" max="9999"></label>
+ <label>Tháng<input type="number" inputmode="numeric" name="month" min="1" max="12"></label>
+ <label>Ngày<input type="number" inputmode="numeric" name="day" min="1" max="31"></label></div>
+ <label><input type="checkbox" name="approx"> Khoảng</label>
+ <label>Nội dung<textarea rows="7"></textarea></label>
+ <label>Gắn tên (tối đa 20 người)<input type="search" placeholder="Tìm tên không dấu"></label>
+ <div class="matches"></div><div class="tags"></div>
+ <label>Ảnh (tối đa 10)<input type="file" accept="image/*" multiple></label>
+ <div class="photos"></div><p role="status"></p><button class="primary" type="submit">Lưu</button>
+ </fieldset></form>`;
+  const form = root.querySelector("form")!;
+  const fields = form.querySelector("fieldset")!;
+  const status = form.querySelector("p")!;
+  const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+  const body = form.querySelector("textarea")!;
+  const authorKey = "gp.kyUc.tacGia." + v.user;
+  root.querySelector("h1")!.textContent = row ? "Sửa ký ức" : "Viết ký ức";
+  const back = button("‹ Quay lại", () => (row ? showMemory(root, row, v) : toList()));
+  root.prepend(back);
+  window.scrollTo(0, 0);
+  try {
+    const last = localStorage.getItem(authorKey);
+    if (last) form.querySelector("datalist")!.append(new Option(last, last));
+  } catch {
+    /* Không lưu gợi ý trên máy này. */
+  }
+  input("author").value = row?.tac_gia ?? "";
+  input("title").value = row?.tieu_de ?? "";
+  input("year").value = String(row?.nam ?? "");
+  input("month").value = String(row?.thang ?? "");
+  input("day").value = String(row?.ngay ?? "");
+  input("approx").checked = row?.khoang ?? false;
+  body.value = row?.noi_dung ?? "";
+  const ids = new Set(row?.nguoi_ids);
+  const search = form.querySelector<HTMLInputElement>('[type="search"]')!;
+  const tags = form.querySelector<HTMLElement>(".tags")!;
+  const matches = form.querySelector<HTMLElement>(".matches")!;
+  function renderTags() {
+    tags.replaceChildren();
+    for (const id of ids)
+      tags.append(
+        button((v.names.get(id) || "Chưa rõ tên") + " ×", () => {
+          ids.delete(id);
+          renderTags();
+        }),
+      );
+    matches.replaceChildren();
+    const q = fold(search.value);
+    if (!q || ids.size >= 20) return;
+    for (const [id, name] of v.names) {
+      if (!ids.has(id) && fold(name).includes(q))
+        matches.append(
+          button(name, () => {
+            ids.add(id);
+            search.value = "";
+            renderTags();
+          }),
+        );
+      if (matches.childElementCount === 10) break;
+    }
+    if (!matches.childElementCount) matches.textContent = "Không tìm thấy tên.";
+  }
+  search.oninput = renderTags;
+  search.onkeydown = (e) => {
+    if (e.key === "Enter") e.preventDefault();
+  };
+  renderTags();
+  const photos = form.querySelector<HTMLElement>(".photos")!;
+  const picker = form.querySelector<HTMLInputElement>('[type="file"]')!;
+  const images = new Map<string, Blob>();
+  const items: Photo[] = row?.anh.map((p) => ({ ...p })) ?? [];
+  function renderPhotos() {
+    photos.replaceChildren();
+    items.forEach((p, i) => {
+      const figure = document.createElement("figure");
+      const blob = images.get(p.path);
+      const url = blob ? URL.createObjectURL(blob) : v.urls.get(p.path);
+      if (url) {
+        const img = memoryImage(url, "Ảnh " + (i + 1));
+        if (blob) img.onload = img.onerror = () => URL.revokeObjectURL(url);
+        figure.append(img);
+      }
+      const caption = label("label", "Chú thích ảnh " + (i + 1));
+      const text = document.createElement("input");
+      text.value = p.chu_thich;
+      text.oninput = () => (p.chu_thich = text.value);
+      caption.append(text);
+      figure.append(caption);
+      function move(to: number) {
+        items.splice(i, 1);
+        items.splice(to, 0, p);
+        renderPhotos();
+      }
+      if (i > 0) figure.append(button("↑ Lên", () => move(i - 1)));
+      if (i + 1 < items.length) figure.append(button("↓ Xuống", () => move(i + 1)));
+      figure.append(
+        button("Xoá ảnh", () => {
+          items.splice(i, 1);
+          images.delete(p.path);
+          renderPhotos();
+        }),
+      );
+      photos.append(figure);
+    });
+  }
+  renderPhotos();
+  picker.onchange = async () => {
+    const files = Array.from(picker.files ?? []);
+    picker.value = "";
+    if (files.length + items.length > 10) {
+      status.textContent = "Tối đa 10 ảnh.";
+      return;
+    }
+    fields.disabled = true;
+    status.textContent = "Đang thu nhỏ ảnh…";
+    try {
+      for (const file of files) {
+        const blob = await shrink(file);
+        const path = crypto.randomUUID();
+        images.set(path, blob);
+        items.push({ path, chu_thich: "" });
+      }
+      status.textContent = "";
+    } catch {
+      status.textContent = "Không xử lý được ảnh. Hãy kiểm tra các ảnh đã chọn.";
+    } finally {
+      fields.disabled = false;
+      renderPhotos();
+    }
+  };
+  const number = (name: string) => (input(name).value ? input(name).valueAsNumber : null);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (fields.disabled) return;
+    const draft: Draft = {
+      tac_gia: input("author").value.trim().normalize(),
+      tieu_de: input("title").value.trim().normalize(),
+      noi_dung: body.value.normalize(),
+      nam: number("year"),
+      thang: number("month"),
+      ngay: number("day"),
+      khoang: input("approx").checked,
+      nguoi_ids: [...ids],
+      anh: items.map((p) => ({ ...p, chu_thich: p.chu_thich.normalize() })),
+    };
+    status.textContent = validateDraft(draft);
+    if (status.textContent) return;
+    back.disabled = true;
+    fields.disabled = true;
+    status.textContent = "Đang lưu…";
+    try {
+      await v.save(draft, images, row);
+      try {
+        localStorage.setItem(authorKey, draft.tac_gia);
+      } catch {
+        /* Gợi ý không bắt buộc. */
+      }
+    } catch {
+      status.textContent = "Chưa lưu được. Hãy kiểm tra kết nối và trạng thái bài.";
+      back.disabled = false;
+      fields.disabled = false;
+    }
+  };
 }

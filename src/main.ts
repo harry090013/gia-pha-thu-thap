@@ -1,4 +1,14 @@
-import { connect, sendBadge } from "./shell.ts";
+import { connect, sendBadge, sendBell } from "./shell.ts";
+import {
+  markerKey,
+  photoPath,
+  preparing,
+  newCount,
+  noticeTarget,
+  type Memory,
+  type Notice,
+} from "./memories.ts";
+import { showMemories, showMemory, showNotices, writeMemory } from "./ui.ts";
 import type { Sent } from "./events.ts";
 import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
@@ -228,11 +238,23 @@ function start() {
   }
   const supplement = document.querySelector<HTMLButtonElement>("#supplement")!;
   const back = document.querySelector<HTMLButtonElement>("#back")!;
+  const community = document.createElement("section");
+  community.id = "community";
+  community.hidden = true;
+  profile.after(community);
+  const memoryTab = button("Ký ức", () => (location.hash = "ky-uc"));
+  const bellTab = button("🔔", () => (location.hash = "thong-bao"));
+  bellTab.title = "Thông báo";
+  profileTab.before(memoryTab, bellTab);
   back.onclick = () => select(viewer);
+  let stopCommunity: (() => void) | undefined;
+  let currentPanel = viewer;
   let blobUrl: string | undefined;
 
   let disconnect: (() => void) | undefined;
   function clearView() {
+    stopCommunity?.();
+    community.replaceChildren();
     revision++;
     lastCount = undefined;
     connectedFrame = undefined;
@@ -247,14 +269,240 @@ function start() {
     app.replaceChildren();
     profile.querySelector("p")!.textContent = "";
   }
-  function select(panel: HTMLElement) {
+  function select(panel: HTMLElement, preserveHash = false) {
+    currentPanel = panel;
+    if (panel !== community && !preserveHash) {
+      community.replaceChildren();
+      if (
+        location.hash.startsWith("#ky-uc/") ||
+        ["#ky-uc", "#thong-bao", "#profile"].includes(location.hash)
+      )
+        history.replaceState(null, "", location.pathname + location.search);
+    }
     const embedded = viewer.classList.contains("connected");
     tabs.hidden = !active || embedded;
     back.hidden = !embedded || panel === viewer;
-    for (const element of [viewer, app, profile]) element.hidden = element !== panel;
+    for (const element of [viewer, app, profile, community]) element.hidden = element !== panel;
     for (const button of tabs.querySelectorAll("button"))
       button.setAttribute("aria-pressed", String(button.dataset.panel === panel.id));
     window.scrollTo(0, 0);
+  }
+
+  function startCommunity(user: string) {
+    const storage = client.storage.from("ky-uc");
+    const controller = new AbortController();
+    const { signal } = controller;
+    let count = 0;
+    let generation = 0;
+    let seen: string | null = null;
+    function marker() {
+      try {
+        seen = localStorage.getItem(markerKey) ?? seen;
+      } catch {
+        /* Chỉ nhớ trong phiên. */
+      }
+      return seen;
+    }
+    function publish(n: number) {
+      if (signal.aborted) return;
+      count = n;
+      bellTab.textContent = "🔔" + (n ? " " + n : "");
+      bellTab.setAttribute("aria-label", "Thông báo mới " + n);
+      if (connectedFrame) sendBell(connectedFrame, n);
+    }
+    async function refresh() {
+      if (document.hidden || signal.aborted) return;
+      const token = ++generation;
+      const since = marker();
+      let query = client.from("thong_bao").select("luc", { count: "exact" });
+      if (since && Number.isFinite(Date.parse(since))) query = query.gt("luc", since);
+      const result = await query.limit(50);
+      if (!result.error && generation === token)
+        publish(result.count ?? newCount(result.data, since));
+    }
+    async function notifications(root: HTMLElement) {
+      const now = new Date().toISOString();
+      const { data, error } = await client
+        .from("thong_bao")
+        .select("tieu_de,lien_ket,luc")
+        .order("luc", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      if (!root.isConnected || signal.aborted) return;
+      showNotices(root, data as Notice[]);
+      generation++;
+      seen = data[0]?.luc ?? now;
+      try {
+        localStorage.setItem(markerKey, seen!);
+      } catch {
+        /* Chỉ nhớ trong phiên. */
+      }
+      publish(0);
+    }
+    async function clean(paths: string[]) {
+      const owned = paths.filter(
+        (path) =>
+          path.startsWith(user + "/") && /^[\w-]+\.(jpg|webp)$/.test(path.slice(user.length + 1)),
+      );
+      if (!owned.length) return true;
+      try {
+        return !(await storage.remove(owned)).error;
+      } catch {
+        return false;
+      }
+    }
+    async function memories(root: HTMLElement, hash: string) {
+      const writing = hash === "#ky-uc/viet";
+      const listing = hash === "#ky-uc";
+      const columns =
+        "id,tac_gia,tieu_de,nam,thang,ngay,khoang,anh,nguoi_ids,nguoi_dang,trang_thai,luc_sua";
+      let rows: Memory[] = [];
+      if (listing) rows = await read<Memory>("ky_uc", columns);
+      else if (writing) {
+        const { error } = await client.from("ky_uc").select("id", { head: true }).limit(1);
+        if (error) throw error;
+      } else {
+        const query = client.from("ky_uc").select(columns + ",noi_dung");
+        const result = await query.eq("id", hash.slice("#ky-uc/".length)).limit(1);
+        if (result.error) throw result.error;
+        rows = result.data as unknown as Memory[];
+        if (!rows.length) {
+          root.replaceChildren(
+            "Không tìm thấy bài. ",
+            button("Ký ức", () => (location.hash = "ky-uc")),
+          );
+          return;
+        }
+      }
+      if (!root.isConnected) return;
+      const people = await read<{ id: string; ho_ten: string }>("nguoi", "id,ho_ten");
+      const names = new Map(people.map((p) => [p.id, p.ho_ten]));
+      const reasons = new Map<string, string>();
+      if (rows.some((r) => r.trang_thai === "tu_choi" && r.nguoi_dang === user)) {
+        for (const r of await read<{ bang: string; dong_id: string; ly_do: string }>(
+          "ly_do_tu_choi",
+          "bang,dong_id,ly_do",
+        ))
+          if (r.bang === "ky_uc") reasons.set(r.dong_id, r.ly_do);
+      }
+      const urls = new Map<string, string>();
+      const paths = rows.flatMap((r) => (listing ? r.anh.slice(0, 1) : r.anh).map((p) => p.path));
+      for (let i = 0; i < paths.length; i += 100) {
+        if (!root.isConnected) return;
+        const { data } = await storage.createSignedUrls(paths.slice(i, i + 100), 3600);
+        for (const entry of data ?? [])
+          if (entry.path && entry.signedUrl) urls.set(entry.path, entry.signedUrl);
+      }
+      function finish(message: string, ok: boolean) {
+        if (!root.isConnected || signal.aborted) return;
+        alert(message + (ok ? "" : " Một số ảnh cũ chưa xoá được."));
+        if (root.isConnected) location.hash = "ky-uc";
+      }
+      const view: Parameters<typeof showMemories>[2] = {
+        user,
+        names,
+        reasons,
+        urls,
+        async remove(row) {
+          const { error } = await client
+            .from("ky_uc")
+            .delete()
+            .eq("id", row.id)
+            .eq("nguoi_dang", user)
+            .eq("trang_thai", "cho")
+            .eq("luc_sua", row.luc_sua)
+            .select("id")
+            .single();
+          if (error) throw error;
+          finish("Đã xoá bài.", await clean(row.anh.map((p) => p.path)));
+        },
+        async save(draft, images, row) {
+          const uploaded: string[] = [];
+          let submitted = false;
+          try {
+            for (const photo of draft.anh) {
+              const blob = images.get(photo.path);
+              if (!blob) continue;
+              if (signal.aborted) throw Error();
+              const path = photoPath(user);
+              const { error } = await storage.upload(path, blob, { contentType: "image/jpeg" });
+              if (error) throw error;
+              photo.path = path;
+              uploaded.push(path);
+            }
+            if (signal.aborted) throw Error();
+            const query = row
+              ? client
+                  .from("ky_uc")
+                  .update(draft)
+                  .eq("id", row.id)
+                  .eq("nguoi_dang", user)
+                  .eq("trang_thai", "cho")
+                  .eq("luc_sua", row.luc_sua)
+              : client.from("ky_uc").insert(draft);
+            submitted = true;
+            const result = await query.select("id").single();
+            if (result.error) {
+              // Mất kết nối có thể xảy ra sau khi máy chủ đã ghi bài.
+              if (result.status >= 400 && result.status < 500) await clean(uploaded);
+              throw result.error;
+            }
+          } catch (error) {
+            if (!submitted) await clean(uploaded);
+            throw error;
+          }
+          const removed = row?.anh.filter((p) => !draft.anh.some((a) => a.path === p.path)) ?? [];
+          finish("Đã gửi, chờ anh Hiếu duyệt", await clean(removed.map((p) => p.path)));
+        },
+      };
+      if (!root.isConnected) return;
+      if (writing) writeMemory(root, view);
+      else if (listing) showMemories(root, rows, view);
+      else showMemory(root, rows[0], view);
+    }
+    async function route() {
+      const hash = location.hash;
+      if (hash === "#profile") {
+        profileTab.click();
+        return;
+      }
+      if (
+        hash !== "#ky-uc" &&
+        hash !== "#ky-uc/viet" &&
+        hash !== "#thong-bao" &&
+        !noticeTarget(hash)
+      ) {
+        if (currentPanel === community) select(viewer);
+        return;
+      }
+      const root = document.createElement("div");
+      root.textContent = "Đang tải…";
+      community.replaceChildren(root);
+      memoryTab.dataset.panel = hash.startsWith("#ky-uc") ? community.id : "";
+      bellTab.dataset.panel = hash === "#thong-bao" ? community.id : "";
+      select(community);
+      try {
+        if (hash === "#thong-bao") await notifications(root);
+        else await memories(root, hash);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code && ["42P01", "PGRST205", "42703", "PGRST204"].includes(code))
+          root.textContent = preparing;
+        else root.replaceChildren("Không tải được dữ liệu. ", button("Thử lại", route));
+      }
+    }
+    window.addEventListener("hashchange", route, { signal });
+    document.addEventListener("visibilitychange", refresh, { signal });
+    const timer = setInterval(refresh, 300000);
+    stopCommunity = () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+    publish(0);
+    void route();
+    if (location.hash !== "#thong-bao") void refresh();
+    return () => count;
   }
   async function open(user: string, email: string, password?: string) {
     function openProposals() {
@@ -271,7 +519,8 @@ function start() {
     profile.querySelector("p")!.textContent = name;
     tabs.querySelector<HTMLButtonElement>("[data-panel=viewer]")!.onclick = () => select(viewer);
     profileTab.onclick = () => select(profile);
-    select(viewer);
+    select(viewer, true);
+    const bells = startCommunity(user);
     viewer.innerHTML =
       '<div class="loading" role="status"><p>Đang tải gia phả…</p><i></i><i></i><i></i></div>';
     const progress = viewer.querySelector("p")!;
@@ -284,13 +533,11 @@ function start() {
       if (home.error || lock.error) throw Error();
       const data = home.data;
       profile.querySelector("p")!.textContent =
-        name + (data ? " · Nhà " + data.nha_id : " · Chỉ xem");
-      if (data) {
+        name + (data?.nha_id ? " · Nhà " + data.nha_id : "");
+      if (data?.nha_id) {
         supplement.hidden = false;
-        if (data.nha_id) {
-          profileTab.onclick = openProposals;
-          void loadProposals(user);
-        }
+        profileTab.onclick = openProposals;
+        void loadProposals(user);
         supplement.onclick = () => {
           select(app);
           if (!app.hasChildNodes()) void openFamily(user, data, app);
@@ -362,7 +609,7 @@ function start() {
           name,
           data?.nha_id ?? "",
           (id) => {
-            if (!data) return;
+            if (!data?.nha_id) return;
             select(app);
             if (id || !app.hasChildNodes()) void openFamily(user, data, app, id);
           },
@@ -372,7 +619,8 @@ function start() {
             viewer.classList.add("connected");
             connectedFrame = frame;
             if (lastCount !== undefined) sendBadge(frame, lastCount);
-            select(!viewer.hidden ? viewer : !profile.hidden ? profile : app);
+            sendBell(frame, bells());
+            select(currentPanel);
           },
         );
         disconnect = () => {
@@ -402,7 +650,7 @@ function start() {
     clearView();
     header.hidden = false;
     tabs.hidden = true;
-    select(app);
+    select(app, true);
     app.innerHTML = `<section class="login"><small>GIA PHẢ GIA ĐÌNH</small>
  <h1>Đăng nhập</h1><p>Dùng tài khoản Quang Hiếu đã cấp.</p>
  <form><label>Tên đăng nhập<input name="user" autocapitalize="none" autocomplete="username" required></label>
