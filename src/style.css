@@ -513,16 +513,27 @@ body:has(#back:not([hidden])) {
   display: block;
   margin-top: 18px;
 }
+.public-memories article {
+  padding: 16px;
+}
+.public-memories h4 {
+  font-size: 1.4rem;
+  margin: 0 0 8px;
+}
+.public-memories figure,
 #community figure {
   margin: 20px 0;
 }
+.public-memories article img,
 #community article img {
   max-height: none;
 }
+.public-memories figcaption,
 #community figcaption {
   text-align: center;
   color: var(--green);
 }
+.public-memories .story,
 #community .story {
   white-space: pre-wrap;
   margin: 20px 0;

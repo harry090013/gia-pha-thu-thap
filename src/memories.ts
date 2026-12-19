@@ -38,8 +38,10 @@ export function filterMemories(
   );
 }
 
-export function chronology(rows: Memory[]) {
-  const result = new Map<number | null, Map<number | null, Memory[]>>();
+type StoryDate = Pick<Draft, "nam" | "thang" | "ngay" | "khoang">;
+
+export function chronology<T extends StoryDate>(rows: T[]) {
+  const result = new Map<number | null, Map<number | null, T[]>>();
   const sorted = [...rows].sort(
     (a, b) =>
       (a.nam ?? Infinity) - (b.nam ?? Infinity) ||
@@ -48,7 +50,7 @@ export function chronology(rows: Memory[]) {
   );
   for (const row of sorted) {
     const decade = row.nam === null ? null : Math.floor(row.nam / 10) * 10;
-    const years = result.get(decade) ?? new Map<number | null, Memory[]>();
+    const years = result.get(decade) ?? new Map<number | null, T[]>();
     result.set(decade, years);
     const items = years.get(row.nam) ?? [];
     items.push(row);
@@ -56,7 +58,7 @@ export function chronology(rows: Memory[]) {
   }
   return result;
 }
-export function when(row: Draft) {
+export function when(row: StoryDate) {
   const date = [row.ngay, row.thang, row.nam].filter((n) => n !== null).join("/");
   return date ? (row.khoang ? "khoảng " : "") + date : "Chưa rõ năm";
 }
