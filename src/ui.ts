@@ -574,7 +574,7 @@ function heading(root: HTMLElement, row: Memory, v: MemoryView) {
 }
 export function showMemories(root: HTMLElement, rows: Memory[], v: MemoryView) {
   root.innerHTML =
-    '<h1>Ký ức</h1><a href="#ky-uc-xua">Ký ức xưa</a><div class="memory-filters"><input type="search" aria-label="Người được gắn tên" placeholder="Người được gắn tên"><input type="search" aria-label="Tác giả" placeholder="Tác giả"></div>';
+    '<h1>Ký ức gia đình</h1><p>Những câu chuyện cả nhà cùng viết — bài đã duyệt ai trong nhà cũng đọc được</p><a href="#ky-uc-xua">Ký ức xưa</a><div class="memory-filters"><input type="search" aria-label="Người được gắn tên" placeholder="Người được gắn tên"><input type="search" aria-label="Tác giả" placeholder="Tác giả"></div>';
   root
     .querySelector("h1")!
     .after(button("Viết ký ức", () => (location.hash = "ky-uc/viet"), "primary"));
