@@ -23,6 +23,24 @@ export const preparing = "Tính năng Ký ức đang chuẩn bị";
 export function fold(value: string) {
   return value.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 }
+export const loginHint = "gp.dangNhap";
+export type TagPerson = { id: string; ho_ten: string; doi: number };
+
+export function suggestPeople(people: TagPerson[], query: string, selected: Set<string>) {
+  const terms = fold(query).split(/\s+/);
+  const results: { id: string; label: string }[] = [];
+  if (!terms[0]) return results;
+  for (const { id, ho_ten, doi } of people) {
+    if (selected.has(id)) continue;
+    const name = fold(ho_ten);
+    if (terms.every((part) => name.includes(part))) {
+      results.push({ id, label: ho_ten + " · Đời " + doi });
+      if (results.length === 20) break;
+    }
+  }
+  return results;
+}
+
 export function filterMemories(
   rows: Memory[],
   names: Map<string, string>,

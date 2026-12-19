@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { chronology, when, type Draft } from "./memories.ts";
+import { chronology, loginHint, when, type Draft } from "./memories.ts";
 
 type PublicMemory = Omit<Draft, "nguoi_ids"> & { luc_dang: string };
 const pageSize = 500;
@@ -65,8 +65,14 @@ function article(client: SupabaseClient, row: PublicMemory) {
 
 export async function showPublic(root: HTMLElement, url: string, key: string) {
   document.title = "Ký ức xưa · Gia phả gia đình";
-  const login = label("button", "Đăng nhập");
-  login.onclick = () => (location.hash = "");
+  let signedIn = false;
+  try {
+    signedIn = localStorage.getItem(loginHint) === "1";
+  } catch {
+    // Vẫn cho xem trang công khai khi lưu trữ bị chặn.
+  }
+  const login = label("button", signedIn ? "Về trang chính" : "Đăng nhập");
+  login.onclick = () => (location.hash = signedIn ? "#ky-uc" : "");
   const list = label("section", "Đang tải ký ức…");
   list.className = "public-memories";
   root.replaceChildren(label("h1", "Ký ức xưa"), login, list);

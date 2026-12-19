@@ -564,3 +564,22 @@ body:has(#back:not([hidden])) {
     grid-template-columns: 1fr;
   }
 }
+
+button.danger {
+  border-color: #9b2c2c;
+  background: #9b2c2c;
+  color: #fff;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  max-width: min(92vw, 420px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #1f3d33;
+  color: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+  z-index: 50;
+}

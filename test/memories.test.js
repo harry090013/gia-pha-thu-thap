@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   chronology,
+  suggestPeople,
   filterMemories,
   validateDraft,
   when,
@@ -12,6 +13,20 @@ import {
 import { request, sendBell } from "../src/shell.ts";
 import { cleanJpeg, shrink } from "../src/images.ts";
 import { showMemories } from "../src/ui.ts";
+
+test("Gợi ý tên không dấu, khớp từng phần, kèm đời và bỏ người đã chọn", () => {
+  const people = Array.from({ length: 23 }, (_, i) => ({
+    id: String(i),
+    ho_ten: "Nguyễn Quang Hàn Đào",
+    doi: 12,
+  }));
+  const hits = suggestPeople(people, " QUANG  han ", new Set(["0"]));
+  assert.equal(hits.length, 20);
+  assert.deepEqual(hits[0], { id: "1", label: "Nguyễn Quang Hàn Đào · Đời 12" });
+  assert.equal(suggestPeople(people, "nguy dao", new Set()).length, 20);
+  assert.deepEqual(suggestPeople(people, "quang xyz", new Set()), []);
+  assert.deepEqual(suggestPeople(people, " ", new Set()), []);
+});
 
 test("Tài khoản không có nhà vẫn thấy nút viết ở danh sách trống", (t) => {
   let write;

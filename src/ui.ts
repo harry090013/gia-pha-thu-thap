@@ -1,7 +1,8 @@
 import {
   chronology,
   filterMemories,
-  fold,
+  suggestPeople,
+  type TagPerson,
   when,
   validateDraft,
   noticeTarget,
@@ -47,6 +48,37 @@ export function button(text: string, action: () => void, style = "") {
   b.className = style;
   b.onclick = action;
   return b;
+}
+// Xác nhận ngay trên trang (bấm 2 lần) thay cho confirm(): trình duyệt có thể chặn hộp thoại.
+export function confirmButton(text: string, ask: string, action: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const b = button(text, () => {
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1";
+      b.textContent = ask;
+      b.classList.add("danger");
+      timer = setTimeout(reset, 5000);
+      return;
+    }
+    reset();
+    action();
+  });
+  function reset() {
+    clearTimeout(timer);
+    delete b.dataset.armed;
+    b.textContent = text;
+    b.classList.remove("danger");
+  }
+  return b;
+}
+// Thông báo ngắn trên trang thay cho alert().
+export function toast(text: string) {
+  document.querySelector(".toast")?.remove();
+  const t = label("div", text);
+  t.className = "toast";
+  t.setAttribute("role", "status");
+  document.body.append(t);
+  setTimeout(() => t.remove(), 4000);
 }
 export function label(tag: string, text: string) {
   const node = document.createElement(tag);
@@ -398,8 +430,7 @@ function showEvents(root: HTMLElement, f: Family, back: () => void) {
           label("strong", row.da_nhap ? "Đã nhập" : "Chờ Quang Hiếu duyệt"),
         );
         if (canRemove(row, f.user)) {
-          const remove = button("Xoá đề xuất", async () => {
-            if (!confirm("Xoá đề xuất “" + row.ten + "”?")) return;
+          const remove = confirmButton("Xoá đề xuất", "Bấm lần nữa để xoá", async () => {
             remove.disabled = true;
             try {
               await f.withdraw(row.id);
@@ -518,6 +549,7 @@ export function showProposals(
 }
 
 type MemoryView = {
+  people: TagPerson[];
   user: string;
   names: Map<string, string>;
   urls: Map<string, string>;
@@ -542,7 +574,7 @@ function heading(root: HTMLElement, row: Memory, v: MemoryView) {
 }
 export function showMemories(root: HTMLElement, rows: Memory[], v: MemoryView) {
   root.innerHTML =
-    '<h1>Ký ức</h1><div class="memory-filters"><input type="search" aria-label="Người được gắn tên" placeholder="Người được gắn tên"><input type="search" aria-label="Tác giả" placeholder="Tác giả"></div>';
+    '<h1>Ký ức</h1><a href="#ky-uc-xua">Ký ức xưa</a><div class="memory-filters"><input type="search" aria-label="Người được gắn tên" placeholder="Người được gắn tên"><input type="search" aria-label="Tác giả" placeholder="Tác giả"></div>';
   root
     .querySelector("h1")!
     .after(button("Viết ký ức", () => (location.hash = "ky-uc/viet"), "primary"));
@@ -603,16 +635,19 @@ export function showMemory(root: HTMLElement, row: Memory, v: MemoryView) {
   }
   root.append(article);
   if (row.nguoi_dang === v.user && row.trang_thai === "cho") {
-    const remove = button("Xoá bài", async () => {
-      if (!confirm("Xoá bài và ảnh kèm theo?")) return;
+    const status = label("p", "");
+    status.setAttribute("role", "status");
+    const remove = confirmButton("Xoá bài", "Bấm lần nữa để xoá bài và ảnh", async () => {
       remove.disabled = true;
+      status.textContent = "Đang xoá…";
       try {
         await v.remove(row);
       } catch {
-        alert("Không xoá được bài. Hãy tải lại và kiểm tra trạng thái.");
+        status.textContent = "Không xoá được bài. Hãy tải lại và kiểm tra trạng thái.";
         remove.disabled = false;
       }
     });
+    root.append(status);
     root.append(
       button("Sửa bài", () => writeMemory(root, v, row)),
       " ",
@@ -683,18 +718,15 @@ export function writeMemory(root: HTMLElement, v: MemoryView, row?: Memory) {
         }),
       );
     matches.replaceChildren();
-    const q = fold(search.value);
-    if (!q || ids.size >= 20) return;
-    for (const [id, name] of v.names) {
-      if (!ids.has(id) && fold(name).includes(q))
-        matches.append(
-          button(name, () => {
-            ids.add(id);
-            search.value = "";
-            renderTags();
-          }),
-        );
-      if (matches.childElementCount === 10) break;
+    if (!search.value.trim() || ids.size >= 20) return;
+    for (const { id, label } of suggestPeople(v.people, search.value, ids)) {
+      matches.append(
+        button(label, () => {
+          ids.add(id);
+          search.value = "";
+          renderTags();
+        }),
+      );
     }
     if (!matches.childElementCount) matches.textContent = "Không tìm thấy tên.";
   }

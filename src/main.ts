@@ -1,6 +1,8 @@
 import { connect, sendBadge, sendBell } from "./shell.ts";
 import {
   markerKey,
+  loginHint,
+  type TagPerson,
   photoPath,
   preparing,
   newCount,
@@ -8,7 +10,7 @@ import {
   type Memory,
   type Notice,
 } from "./memories.ts";
-import { showMemories, showMemory, showNotices, writeMemory } from "./ui.ts";
+import { showMemories, showMemory, showNotices, toast, writeMemory } from "./ui.ts";
 import type { Sent } from "./events.ts";
 import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
@@ -38,6 +40,30 @@ export function start(url: string, key: string) {
   const client = createClient(url, key, { auth: { detectSessionInUrl: false } });
   const bucket = client.storage.from("anh-gia-pha");
   let active: string | undefined;
+
+  function rememberLogin(signedIn: boolean) {
+    try {
+      if (signedIn) localStorage.setItem(loginHint, "1");
+      else localStorage.removeItem(loginHint);
+    } catch {
+      // Trình duyệt có thể chặn lưu trữ.
+    }
+  }
+
+  async function readTagPeople() {
+    const people: TagPerson[] = [];
+    for (;;) {
+      const { data, error, status } = await client
+        .rpc("ten_nguoi")
+        .order("id")
+        .range(people.length, people.length + 499);
+      if (error?.code === "PGRST202" || status === 404)
+        return read<TagPerson>("nguoi", "id,ho_ten,doi");
+      if (error) throw error;
+      people.push(...data);
+      if (data.length < 500) return people;
+    }
+  }
 
   async function read<T>(table: string, columns: string, pending = false, owner?: string) {
     const result: T[] = [];
@@ -365,7 +391,7 @@ export function start(url: string, key: string) {
         }
       }
       if (!root.isConnected) return;
-      const people = await read<{ id: string; ho_ten: string }>("nguoi", "id,ho_ten");
+      const people = await readTagPeople();
       const names = new Map(people.map((p) => [p.id, p.ho_ten]));
       const reasons = new Map<string, string>();
       if (rows.some((r) => r.trang_thai === "tu_choi" && r.nguoi_dang === user)) {
@@ -385,11 +411,12 @@ export function start(url: string, key: string) {
       }
       function finish(message: string, ok: boolean) {
         if (!root.isConnected || signal.aborted) return;
-        alert(message + (ok ? "" : " Một số ảnh cũ chưa xoá được."));
+        toast(message + (ok ? "" : " Một số ảnh cũ chưa xoá được."));
         if (root.isConnected) location.hash = "ky-uc";
       }
       const view: Parameters<typeof showMemories>[2] = {
         user,
+        people,
         names,
         reasons,
         urls,
@@ -499,6 +526,7 @@ export function start(url: string, key: string) {
       void loadProposals(user);
     }
     active = user;
+    rememberLogin(true);
     clearView();
     header.hidden = true;
     tabs.hidden = false;
@@ -636,6 +664,7 @@ export function start(url: string, key: string) {
   function login() {
     if (active) void keyStore(active, null).catch(() => undefined);
     active = undefined;
+    rememberLogin(false);
     clearView();
     header.hidden = false;
     tabs.hidden = true;
@@ -644,7 +673,8 @@ export function start(url: string, key: string) {
  <h1>Đăng nhập</h1><p>Dùng tài khoản Quang Hiếu đã cấp.</p>
  <form><label>Tên đăng nhập<input name="user" autocapitalize="none" autocomplete="username" required></label>
  <label>Mật khẩu<input type="password" name="password" autocomplete="off" required></label>
- <p role="alert"></p><button class="primary">Đăng nhập</button></form></section>`;
+ <p role="alert"></p><button class="primary">Đăng nhập</button></form>
+ <small><a href="#ky-uc-xua">Ký ức xưa</a></small></section>`;
     const form = app.querySelector("form")!;
     form.onsubmit = async (event) => {
       event.preventDefault();
