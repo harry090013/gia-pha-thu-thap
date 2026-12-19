@@ -1,3 +1,4 @@
+import { nhacText, type Groups, type Group, type Reminder } from "./status.ts";
 import { empty, parseDate, progress, type Change, type Person } from "./model.ts";
 import { ageGuard, nameField, showSpouseGap } from "./form-checks.ts";
 import { edit } from "./form.ts";
@@ -434,4 +435,71 @@ function showEvents(root: HTMLElement, f: Family, back: () => void) {
     }
   };
   void refresh();
+}
+
+const statusTitles = { cho: "Chờ duyệt", da_duyet: "Đã duyệt", tu_choi: "Bị từ chối" };
+const shortDate = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  dateStyle: "short",
+});
+
+export function showProposals(
+  root: HTMLElement,
+  groups: Groups,
+  info: Reminder,
+  remind: () => Promise<Reminder>,
+  fail: (error: unknown) => void,
+) {
+  const action = button(
+    "",
+    async () => {
+      action.disabled = true;
+      action.textContent = "Đang gửi lời nhắc…";
+      try {
+        update(await remind());
+      } catch (error) {
+        fail(error);
+      }
+    },
+    "primary",
+  );
+  function update(data: Reminder) {
+    const next = nhacText(data);
+    action.disabled = !next.enabled;
+    action.textContent = next.label;
+  }
+  update(info);
+  action.setAttribute("aria-live", "polite");
+  root.replaceChildren(label("h2", "Đề xuất của tôi"), action);
+  function card(group: Group) {
+    const row = document.createElement("article");
+    const state = group.partial ? "Đã duyệt một phần" : statusTitles[group.trang_thai];
+    row.append(label("strong", group.name), label("p", group.items.join(", ")));
+    const dates = ["Gửi ngày " + shortDate.format(new Date(group.sent))];
+    if (group.luc_duyet || group.trang_thai !== "cho") {
+      dates.push(
+        state + (group.luc_duyet ? " ngày " + shortDate.format(new Date(group.luc_duyet)) : ""),
+      );
+    }
+    row.append(label("small", dates.join(" · ")));
+    if (group.choCapNhat) row.append(label("p", "Đã duyệt, sẽ hiện ở lần cập nhật bản phả tới"));
+    for (const reason of group.reasons) {
+      const note = label(
+        "p",
+        (group.partial || group.trang_thai === "tu_choi" ? "Lý do từ chối — " : "") + reason,
+      );
+      note.className = "proposal-note";
+      row.append(note);
+    }
+    return row;
+  }
+  for (const state of ["cho", "da_duyet", "tu_choi"] as const) {
+    const list = groups[state];
+    root.append(label("h3", statusTitles[state] + " (" + list.length + ")"));
+    for (const group of list) root.append(card(group));
+  }
+  const history = document.createElement("details");
+  history.append(label("summary", "Lịch sử (" + groups.lich_su.length + ")"));
+  for (const group of groups.lich_su) history.append(card(group));
+  root.append(history);
 }

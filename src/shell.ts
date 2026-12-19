@@ -23,10 +23,16 @@ export function request(
     } catch {
       return;
     }
+  } else if (action === "proposals") {
+    if (!representative || id !== "") return;
   } else if (action === "remember" || (representative && action === "add")) {
     if (id.length > 160 || /[\x00-\x1f]/.test(id)) return;
   } else if (!["enter", "exit", "ready", "logout", "print"].includes(action) || id !== "") return;
   return { action, id };
+}
+
+export function sendBadge(frame: HTMLIFrameElement, count: number) {
+  frame.contentWindow?.postMessage({ type: "pha:badge", count }, "*");
 }
 
 export function connect(
@@ -36,6 +42,7 @@ export function connect(
   name: string,
   home: string,
   add: (id: string) => void,
+  proposals: () => void,
   logout: () => void,
   ready: () => void,
 ) {
@@ -70,7 +77,6 @@ export function connect(
       const { action, id } = msg;
       switch (action) {
         case "ready": {
-          ready();
           let me = "";
           try {
             me = localStorage.getItem(key) || "";
@@ -78,6 +84,7 @@ export function connect(
             /* Chỉ nhớ trong phiên. */
           }
           frame.contentWindow?.postMessage({ type: "pha:account", name, home, me }, "*");
+          ready();
           break;
         }
         case "remember":
@@ -112,6 +119,10 @@ export function connect(
         case "add":
           exit();
           add(id);
+          break;
+        case "proposals":
+          exit();
+          proposals();
           break;
         case "logout":
           exit();

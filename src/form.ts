@@ -1,5 +1,6 @@
 import {
   changes,
+  fieldLabels,
   memorial,
   parseDate,
   phone,
@@ -60,13 +61,17 @@ export function edit(
     wrap.append(node);
     return node;
   }
-  const name = input("ho_ten", "Họ tên");
+  const name = input("ho_ten", fieldLabels.ho_ten);
   name.required = true;
   name.pattern = ".*\\S.*";
-  const common = input("ten_thuong_goi", "Tên thường gọi");
+  const common = input("ten_thuong_goi", fieldLabels.ten_thuong_goi);
   const readName = nameField(name);
   const readCommon = nameField(common);
-  const sex = select("gioi_tinh", "Giới tính", { chua_ro: "Chưa rõ", nam: "Nam", nu: "Nữ" });
+  const sex = select("gioi_tinh", fieldLabels.gioi_tinh, {
+    chua_ro: "Chưa rõ",
+    nam: "Nam",
+    nu: "Nữ",
+  });
   function dateFields(
     key: "ngay_sinh" | "ngay_mat" | "ngay_mat_am",
     title: string,
@@ -112,9 +117,14 @@ export function edit(
   const originalBirth = String(p.ngay_sinh?.goc || p.nam_sinh || "");
   const birth = lunarBirth
     ? () => originalBirth
-    : dateFields("ngay_sinh", "Ngày sinh dương lịch (có thể chỉ điền năm)", originalBirth).value;
-  if (lunarBirth) input("ngay_sinh", "Ngày sinh âm lịch (đã có)", originalBirth).readOnly = true;
-  const status = select("trang_thai", "Tình trạng", {
+    : dateFields(
+        "ngay_sinh",
+        fieldLabels.ngay_sinh + " dương lịch (có thể chỉ điền năm)",
+        originalBirth,
+      ).value;
+  if (lunarBirth)
+    input("ngay_sinh", fieldLabels.ngay_sinh + " âm lịch (đã có)", originalBirth).readOnly = true;
+  const status = select("trang_thai", fieldLabels.trang_thai, {
     chua_ro: "Chưa rõ",
     con_song: "Còn sống",
     da_mat: "Đã mất",
@@ -122,8 +132,8 @@ export function edit(
   const originalDeath =
     p.ngay_mat?.goc ||
     (!p.ngay_mat && p.nam_mat && p.nam_mat !== p.ngay_mat_am?.nam ? String(p.nam_mat) : "");
-  const death = dateFields("ngay_mat", "Ngày mất dương lịch", originalDeath);
-  const anniversary = dateFields("ngay_mat_am", "Ngày mất âm lịch", p.ngay_mat_am?.goc ?? "");
+  const death = dateFields("ngay_mat", fieldLabels.ngay_mat, originalDeath);
+  const anniversary = dateFields("ngay_mat_am", fieldLabels.ngay_mat_am, p.ngay_mat_am?.goc ?? "");
   const leap = document.createElement("input");
   leap.type = "checkbox";
   leap.checked = !!p.ngay_mat_am?.nhuan;
@@ -149,35 +159,41 @@ export function edit(
     leap.checked = result?.nhuan ?? false;
     suggested = !!result;
   };
-  const grave = input("noi_an_tang", "Nơi an táng");
-  const map = input("ban_do_mo", "Link bản đồ mộ", p.ban_do_mo, "text", "https://…");
+  const grave = input("noi_an_tang", fieldLabels.noi_an_tang);
+  const map = input("ban_do_mo", fieldLabels.ban_do_mo, p.ban_do_mo, "text", "https://…");
   map.inputMode = "url";
   map.maxLength = 500;
-  const home = input("que_quan", "Quê quán", p.que_quan, "text", "quê gốc, vd vợ từ nơi khác về");
-  const residence = input("noi_thuong_tru", "Nơi thường trú hiện nay");
+  const home = input(
+    "que_quan",
+    fieldLabels.que_quan,
+    p.que_quan,
+    "text",
+    "quê gốc, vd vợ từ nơi khác về",
+  );
+  const residence = input("noi_thuong_tru", fieldLabels.noi_thuong_tru);
   const job = input(
     "chuc_tuoc",
-    "Nghề nghiệp, thành tựu",
+    fieldLabels.chuc_tuoc,
     p.chuc_tuoc,
     "text",
     "Vd: giáo viên; huân chương…",
   );
-  const tel = input("lien_he", "Số điện thoại", phone(p), "tel");
+  const tel = input("lien_he", fieldLabels.lien_he, phone(p), "tel");
   const bio = document.createElement("textarea");
   bio.id = "tieu_su";
   bio.rows = 4;
   bio.placeholder = "Những việc đã làm…";
   bio.value = p.tieu_su ?? "";
-  mark("tieu_su", "Tiểu sử ngắn").append(bio);
+  mark("tieu_su", fieldLabels.tieu_su).append(bio);
 
   function images(key: "chan_dung" | "anh_mo" | "album", paths: string[], limit: number) {
     const wrap = mark(
       key,
       key === "chan_dung"
-        ? "Ảnh chân dung (1 ảnh)"
+        ? fieldLabels.chan_dung + " (1 ảnh)"
         : key === "album"
-          ? "Album ảnh (tối đa 10)"
-          : "Ảnh mộ (tối đa 3 ảnh)",
+          ? fieldLabels.album + " (tối đa 10)"
+          : fieldLabels.anh_mo + " (tối đa 3 ảnh)",
     );
     const slots = [...paths] as (File | string)[];
     const gallery = document.createElement("div");

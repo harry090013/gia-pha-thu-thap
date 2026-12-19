@@ -1,8 +1,23 @@
-import { connect } from "./shell.ts";
+import { connect, sendBadge } from "./shell.ts";
 import type { Sent } from "./events.ts";
 import { createClient } from "@supabase/supabase-js";
 import { fields, loginEmail, overlay, type Person } from "./model.ts";
-import { showFamily, type Family, type ParentLink, type Marriage } from "./ui.ts";
+import {
+  groupProposals,
+  unseenCount,
+  type Edit,
+  type ProposedEvent,
+  type Reason,
+  type Reminder,
+} from "./status.ts";
+import {
+  showProposals,
+  button,
+  showFamily,
+  type Family,
+  type ParentLink,
+  type Marriage,
+} from "./ui.ts";
 import { unlock, presentation, keyStore } from "./viewer.ts";
 import { openFiles, serve } from "./attachments.ts";
 import "./style.css";
@@ -16,7 +31,8 @@ const key =
   env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 if (!url || !key)
-  app.textContent = "Chưa cấu hình kết nối. Vui lòng báo Quang Hiếu kiểm tra hai biến VITE_SUPABASE.";
+  app.textContent =
+    "Chưa cấu hình kết nối. Vui lòng báo Quang Hiếu kiểm tra hai biến VITE_SUPABASE.";
 else start();
 
 function start() {
@@ -24,13 +40,15 @@ function start() {
   const bucket = client.storage.from("anh-gia-pha");
   let active: string | undefined;
 
-  async function read<T>(table: string, columns: string, pending = false) {
+  async function read<T>(table: string, columns: string, pending = false, owner?: string) {
     const result: T[] = [];
     // Phân trang theo thứ tự ổn định kể cả khi nhiều mục lưu cùng lúc.
     for (;;) {
       let query = client.from(table).select(columns);
       if (pending) query = query.eq("da_nhap", false).order("luc_sua");
-      const { data, error } = await query.order("id").range(result.length, result.length + 499);
+      if (owner) query = query.eq("nguoi_sua", owner);
+      query = table === "ly_do_tu_choi" ? query.order("bang").order("dong_id") : query.order("id");
+      const { data, error } = await query.range(result.length, result.length + 499);
       if (error) throw error;
       if (!data.length) return result;
       result.push(...(data as unknown as T[]));
@@ -115,6 +133,99 @@ function start() {
   const header = document.querySelector("header")!;
   const viewer = document.querySelector<HTMLElement>("#viewer")!;
   const profile = document.querySelector<HTMLElement>("#profile")!;
+  const profileTab = tabs.querySelector<HTMLButtonElement>("[data-panel=profile]")!;
+  const badge = document.createElement("span");
+  badge.className = "proposal-count";
+  badge.hidden = true;
+  profileTab.append(badge);
+  const proposals = document.createElement("section");
+  proposals.className = "proposals";
+  profile.append(proposals);
+  let revision = 0;
+  let lastCount: number | undefined;
+  let connectedFrame: HTMLIFrameElement | undefined;
+  async function reminder(rpc: "lan_nhac_cua_toi" | "nhac_duyet"): Promise<Reminder> {
+    const { data, error } = await client.rpc(rpc);
+    if (error) throw error;
+    return data;
+  }
+
+  async function loadProposals(user: string) {
+    const request = ++revision;
+    const current = () => request === revision && active === user;
+    proposals.replaceChildren("Đang tải đề xuất…");
+    function failed(error: unknown) {
+      if (!current()) return;
+      const code = (error as { code?: string })?.code;
+      if (code && ["42703", "42P01", "42883", "PGRST202", "PGRST204", "PGRST205"].includes(code)) {
+        proposals.replaceChildren("Mục theo dõi đề xuất sẽ có sau khi cập nhật hệ thống.");
+        return;
+      }
+      proposals.replaceChildren(
+        "Chưa tải được trạng thái đề xuất. ",
+        button("Thử lại", () => loadProposals(user)),
+      );
+    }
+    try {
+      const [rows, events, reasons, people, edition, info] = await Promise.all([
+        read<Edit>(
+          "thay_doi",
+          "id,nguoi_id,muc,luc_sua,nguoi_sua,trang_thai,luc_duyet,da_nhap",
+          false,
+          user,
+        ),
+        read<ProposedEvent>(
+          "su_kien_de_xuat",
+          "id,ten,luc_tao,nguoi_sua,trang_thai,luc_duyet,da_nhap",
+          false,
+          user,
+        ),
+        read<Reason>("ly_do_tu_choi", "bang,dong_id,ly_do"),
+        read<Pick<Person, "id" | "ho_ten">>("nguoi", "id,ho_ten"),
+        client
+          .from("ban_pha")
+          .select("luc_tao")
+          .order("luc_tao", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        reminder("lan_nhac_cua_toi"),
+      ]);
+      if (!current()) return;
+      if (edition.error) throw edition.error;
+      const groups = groupProposals(
+        rows,
+        events,
+        reasons,
+        new Map(people.map((p) => [p.id, p])),
+        user,
+        edition.data?.luc_tao ?? null,
+      );
+      showProposals(proposals, groups, info, () => reminder("nhac_duyet"), failed);
+      const storageKey = "pha:proposals:" + user;
+      let seen: string | null = null;
+      try {
+        seen = localStorage.getItem(storageKey);
+        if (!profile.hidden) {
+          // Chỉ đánh dấu đến kết quả mới nhất thực sự đã tải.
+          for (const group of Object.values(groups).flat()) {
+            if (group.luc_duyet && Date.parse(group.luc_duyet) > (Date.parse(seen ?? "") || 0))
+              seen = group.luc_duyet;
+          }
+          if (seen) localStorage.setItem(storageKey, seen);
+        }
+      } catch {
+        // Trình duyệt có thể chặn lưu trữ trên máy dùng chung.
+      }
+      const count = profile.hidden ? unseenCount(groups, seen) : 0;
+      lastCount = count;
+      if (connectedFrame) sendBadge(connectedFrame, count);
+      badge.hidden = !profile.hidden || !count;
+      badge.textContent = String(count);
+      badge.setAttribute("aria-label", count + " kết quả chưa xem");
+    } catch (error) {
+      failed(error);
+    }
+  }
   const supplement = document.querySelector<HTMLButtonElement>("#supplement")!;
   const back = document.querySelector<HTMLButtonElement>("#back")!;
   back.onclick = () => select(viewer);
@@ -122,6 +233,11 @@ function start() {
 
   let disconnect: (() => void) | undefined;
   function clearView() {
+    revision++;
+    lastCount = undefined;
+    connectedFrame = undefined;
+    proposals.replaceChildren();
+    badge.hidden = true;
     disconnect?.();
     disconnect = undefined;
     viewer.classList.remove("connected");
@@ -134,13 +250,17 @@ function start() {
   function select(panel: HTMLElement) {
     const embedded = viewer.classList.contains("connected");
     tabs.hidden = !active || embedded;
-    back.hidden = !embedded || panel !== app;
+    back.hidden = !embedded || panel === viewer;
     for (const element of [viewer, app, profile]) element.hidden = element !== panel;
     for (const button of tabs.querySelectorAll("button"))
       button.setAttribute("aria-pressed", String(button.dataset.panel === panel.id));
     window.scrollTo(0, 0);
   }
   async function open(user: string, email: string, password?: string) {
+    function openProposals() {
+      select(profile);
+      void loadProposals(user);
+    }
     active = user;
     clearView();
     header.hidden = true;
@@ -150,7 +270,7 @@ function start() {
     const name = email.split("@")[0];
     profile.querySelector("p")!.textContent = name;
     tabs.querySelector<HTMLButtonElement>("[data-panel=viewer]")!.onclick = () => select(viewer);
-    tabs.querySelector<HTMLButtonElement>("[data-panel=profile]")!.onclick = () => select(profile);
+    profileTab.onclick = () => select(profile);
     select(viewer);
     viewer.innerHTML =
       '<div class="loading" role="status"><p>Đang tải gia phả…</p><i></i><i></i><i></i></div>';
@@ -167,6 +287,10 @@ function start() {
         name + (data ? " · Nhà " + data.nha_id : " · Chỉ xem");
       if (data) {
         supplement.hidden = false;
+        if (data.nha_id) {
+          profileTab.onclick = openProposals;
+          void loadProposals(user);
+        }
         supplement.onclick = () => {
           select(app);
           if (!app.hasChildNodes()) void openFamily(user, data, app);
@@ -242,10 +366,13 @@ function start() {
             select(app);
             if (id || !app.hasChildNodes()) void openFamily(user, data, app, id);
           },
+          openProposals,
           () => logout.click(),
           () => {
             viewer.classList.add("connected");
-            select(viewer);
+            connectedFrame = frame;
+            if (lastCount !== undefined) sendBadge(frame, lastCount);
+            select(!viewer.hidden ? viewer : !profile.hidden ? profile : app);
           },
         );
         disconnect = () => {

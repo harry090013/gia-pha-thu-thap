@@ -167,3 +167,25 @@ export function imageSize(width: number, height: number, limit = 1600) {
     height: Math.max(1, Math.round(height * scale)),
   };
 }
+
+export const fieldLabels: Record<keyof Info, string> = {
+  ho_ten: "Họ tên",
+  ten_thuong_goi: "Tên thường gọi",
+  gioi_tinh: "Giới tính",
+  trang_thai: "Tình trạng",
+  nam_sinh: "Năm sinh",
+  nam_mat: "Năm mất",
+  ngay_sinh: "Ngày sinh",
+  ngay_mat: "Ngày mất dương lịch",
+  ngay_mat_am: "Ngày mất âm lịch",
+  noi_an_tang: "Nơi an táng",
+  ban_do_mo: "Link bản đồ mộ",
+  noi_thuong_tru: "Nơi thường trú hiện nay",
+  que_quan: "Quê quán",
+  chuc_tuoc: "Nghề nghiệp, thành tựu",
+  lien_he: "Số điện thoại",
+  tieu_su: "Tiểu sử ngắn",
+  chan_dung: "Ảnh chân dung",
+  album: "Album ảnh",
+  anh_mo: "Ảnh mộ",
+};
